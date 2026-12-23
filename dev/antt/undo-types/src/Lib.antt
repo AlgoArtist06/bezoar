@@ -1,0 +1,25 @@
+-- Stands in for the module that Rattle generates from undo/src/lib.rt.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool
+from std.List use List
+
+pub record Hunk : Type 0 where
+  pub old : List ℕ
+  pub new : List ℕ
+
+pub data Side : Type 0 where
+  Unknown : Side
+  Missing : Side
+  Holds : List ℕ → Side
+
+pub record Change : Type 0 where
+  pub chosen : Bool
+  pub before : Side
+  pub after : Side
+  pub ways : List (List Hunk)
+
+pub data Outcome : Type 0 where
+  Kept : Outcome
+  Restored : Outcome
+  TakenOut : Outcome
+  Conflict : Outcome

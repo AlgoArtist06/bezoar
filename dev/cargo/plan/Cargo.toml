@@ -1,0 +1,11 @@
+[package]
+name = "plan"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "../../../target/plain/plan/src/lib.rs"
+
+[dependencies]
+bytes = { path = "../bytes" }
+trace = { path = "../trace" }

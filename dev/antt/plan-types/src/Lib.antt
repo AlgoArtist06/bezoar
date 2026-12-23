@@ -1,0 +1,18 @@
+-- Stands in for the module that Rattle generates from plan/src/lib.rt.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool
+from std.List use List
+
+pub data Grade : Type 0 where
+  Copied : Grade
+  Afterwards : Grade
+  Unrelated : Grade
+
+pub record Item : Type 0 where
+  pub grade : Grade
+  pub chosen : Bool
+  pub undoable : Bool
+
+pub record Plan : Type 0 where
+  pub undo : List ℕ
+  pub report : List ℕ

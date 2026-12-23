@@ -1,0 +1,7 @@
+# For development only: `python3 dev/strip.py && cargo test`. The product is built and proved by Bazel.
+[workspace]
+members = ["dev/cargo/bytes", "dev/cargo/trace", "dev/cargo/undo", "dev/cargo/plan", "dev/cargo/json", "dev/cargo/bezoar"]
+resolver = "2"
+
+[profile.release]
+overflow-checks = true

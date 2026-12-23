@@ -1,0 +1,10 @@
+[package]
+name = "undo"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "../../../target/plain/undo/src/lib.rs"
+
+[dependencies]
+bytes = { path = "../bytes" }

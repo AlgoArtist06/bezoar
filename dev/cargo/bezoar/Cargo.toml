@@ -1,0 +1,15 @@
+[package]
+name = "bezoar"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "bezoar"
+path = "../../../bezoar/src/main.rs"
+
+[dependencies]
+bytes = { path = "../bytes" }
+trace = { path = "../trace" }
+undo = { path = "../undo" }
+plan = { path = "../plan" }
+json = { path = "../json" }

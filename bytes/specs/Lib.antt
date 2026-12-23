@@ -1,27 +1,56 @@
 -- Finding one text in another, and finding a fragment that two texts share. A text is the list of its bytes.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb
 from native.List use drop, length, take
-from std.List use List, ◌++◌
-from std.Logic use ¬◌
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
+-- The `size` bytes of a text that begin at `at`.
+abbrev pub piece : (at size : ℕ) → List ℕ → List ℕ
+piece at size text = take size (drop at text)
+
 -- `needle` stands in `text` at position `at`.
 abbrev pub StandsAt : (needle text : List ℕ) → ℕ → Type 0
-StandsAt needle text at = (at + length needle ≤ length text) × (take (length needle) (drop at text) ≡ needle)
+StandsAt needle text at = (at + length needle ≤ length text) × (piece at (length needle) text ≡ needle)
 
--- The first place, or nothing only if there is none.
-abbrev pub IsFirst : (needle text : List ℕ) → Option ℕ → Type 0
-IsFirst needle text none = (at : ℕ) → ¬ StandsAt needle text at
-IsFirst needle text (some at) = StandsAt needle text at × ((i : ℕ) → i < at → ¬ StandsAt needle text i)
+-- The first place at `from` or later, or nothing only if there is none.
+abbrev pub IsFirstFrom : ℕ → (needle text : List ℕ) → Option ℕ → Type 0
+IsFirstFrom from needle text none = (at : ℕ) → from ≤ at → ¬ StandsAt needle text at
+IsFirstFrom from needle text (some at) =
+    (from ≤ at) × StandsAt needle text at × ((i : ℕ) → from ≤ i → i < at → ¬ StandsAt needle text i)
 
--- The `size` bytes at `i` of one text and at `j` of the other are the same.
+-- `needle` stands in the text at `at` and nowhere else.
+abbrev pub OnlyAt : (needle text : List ℕ) → ℕ → Type 0
+OnlyAt needle text at = StandsAt needle text at × ((i : ℕ) → StandsAt needle text i → i ≡ at)
+
+-- The only place, or nothing only if no place is the only one.
+abbrev pub IsOnly : (needle text : List ℕ) → Option ℕ → Type 0
+IsOnly needle text none = (at : ℕ) → ¬ OnlyAt needle text at
+IsOnly needle text (some at) = OnlyAt needle text at
+
+abbrev pub is_in : ℕ → List ℕ → Bool
+is_in x [] = false
+is_in x (y ∷ rest) = eqb y x || is_in x rest
+
+-- How many different bytes a text holds.
+abbrev pub distinct : List ℕ → ℕ
+distinct [] = 0
+distinct (x ∷ rest) = cond (is_in x rest) 0 1 + distinct rest
+
+-- A fragment is evidence only if it holds at least 8 different bytes. A row of dashes or spaces is none.
+abbrev pub telling : List ℕ → Bool
+telling fragment = leb 8 (distinct fragment)
+
+-- The `size` bytes at `i` of one text and at `j` of the other are the same, and they are evidence.
 abbrev pub SharedAt : ℕ → (one other : List ℕ) → (i j : ℕ) → Type 0
 SharedAt size one other i j =
-    (i + size ≤ length one) × (j + size ≤ length other) × (take size (drop i one) ≡ take size (drop j other))
+    (i + size ≤ length one) × (j + size ≤ length other)
+    × (piece i size one ≡ piece j size other) × (telling (piece i size one) ≡ true)
 
--- Where both hold the same `size` bytes, or nothing only if they share no such fragment.
+-- Where both hold the same telling fragment, or nothing only if they share none.
 abbrev pub IsShared : ℕ → (one other : List ℕ) → Option (ℕ × ℕ) → Type 0
 IsShared size one other none = (i j : ℕ) → ¬ SharedAt size one other i j
 IsShared size one other (some place) = SharedAt size one other place.0 place.1

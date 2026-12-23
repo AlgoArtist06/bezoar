@@ -1,0 +1,11 @@
+{
+  "name": "BezoarTraceSpecs",
+  "mounts": {
+    "std": "../../../../rattle/antt/lib",
+    "native": "../../../../rattle/antt/lib/native",
+    "Rattle.trace.types": "../trace-types"
+  },
+  "native-extensions": [
+    "nat"
+  ]
+}

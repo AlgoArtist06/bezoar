@@ -1,0 +1,36 @@
+-- How strong the evidence for an item is, and what the plan does with it.
+
+from Prim.Native.Nat use ℕ
+from Rattle.bytes.specs use IsShared, SharedAt
+from Rattle.plan.types use Afterwards, Copied, Grade, Item, Plan, Unrelated
+from Rattle.trace.types use Cause
+from native.List use get_elem?
+from std.Bool use true
+from std.List use List
+from std.Logic use ◌↔◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- `Copied` comes only with a place where the item and the source hold the same 24 bytes.
+-- `Afterwards` says that the source came first and that no such place exists.
+-- `Unrelated` is only for what the source never reached.
+pub data IsJudged (text source : List ℕ) : Option Cause → Grade → Option (ℕ × ℕ) → Type 0 where
+  not_reached : IsJudged text source none Unrelated none
+  copied : (cause : Cause) (i j : ℕ) → SharedAt 24 text source i j → IsJudged text source (some cause) Copied (some (i, j))
+  only_after : (cause : Cause) → IsShared 24 text source none → IsJudged text source (some cause) Afterwards none
+
+abbrev pub IsIn : ℕ → List ℕ → Type 0
+IsIn x list = (at : ℕ) × (get_elem? list at ≡ some x)
+
+abbrev pub MayUndo : List Item → ℕ → Type 0
+MayUndo items i =
+    (item : Item) × (get_elem? items i ≡ some item)
+    × (¬ (item.grade ≡ Unrelated)) × (item.chosen ≡ true) × (item.undoable ≡ true)
+
+abbrev pub IsReached : List Item → ℕ → Type 0
+IsReached items i = (item : Item) × (get_elem? items i ≡ some item) × (¬ (item.grade ≡ Unrelated))
+
+-- The plan undoes just what is reached, chosen and undoable. It reports every other reached item.
+pub record IsSettled (items : List Item) (plan : Plan) : Type 0 where
+  pub undoes : (i : ℕ) → IsIn i plan.undo ↔ MayUndo items i
+  pub reports : (i : ℕ) → IsIn i plan.report ↔ (IsReached items i × (¬ MayUndo items i))

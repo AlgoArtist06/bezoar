@@ -1,21 +1,82 @@
--- Taking a recorded change back out of a file that may have been edited since.
+-- Taking recorded changes back out of a file that may have been edited since.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
-from native.List use length
-from std.List use List, ◌++◌
-from std.Logic use ¬◌
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.bytes.specs use OnlyAt
+from Rattle.undo.types use
+    Change, Conflict, Holds, Hunk, Kept, Missing, Outcome, Restored, Side, TakenOut, Unknown
+from native.List use drop, length, take
+from std.Bool use false, true
+from std.List use List, [], reverse, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
-from Rattle.bytes.specs use StandsAt
 
--- `written` stands in the file exactly once, between `front` and `back`.
-pub record Once (written file front back : List ℕ) : Type 0 where
-  pub parts : file ≡ front ++ (written ++ back)
-  pub only : (at : ℕ) → StandsAt written file at → at ≡ length front
+-- A file is its bytes, or nothing if it isn't there.
+abbrev pub File : Type 0
+File = Option (List ℕ)
 
--- Taking a change out puts the old text where the written text was. Every other byte stays as it is.
--- It refuses only if the written text isn't there exactly once.
-abbrev pub TakesOut : (old written before : List ℕ) → Option (List ℕ) → Type 0
-TakesOut old written file none = (front back : List ℕ) → ¬ Once written file front back
-TakesOut old written file (some after) =
-    (front back : List ℕ) × Once written file front back × (after ≡ front ++ (old ++ back))
+-- The text with `old` in the place of the `length written` bytes at `at`. Every other byte stays as it is.
+abbrev pub swapped : (old written text : List ℕ) → ℕ → List ℕ
+swapped old written text at = take at text ++ (old ++ drop (at + length written) text)
+
+-- Taking a change out needs the written text to stand in the file exactly once, and refuses only if it doesn't.
+abbrev pub TakesOut : (old written text : List ℕ) → File → Type 0
+TakesOut old written text none = (at : ℕ) → ¬ OnlyAt written text at
+TakesOut old written text (some after) = (at : ℕ) × OnlyAt written text at × (after ≡ swapped old written text at)
+
+-- The hunks come out one by one, the last one first.
+pub data Out : List Hunk → (text after : List ℕ) → Type 0 where
+  out_none : (text : List ℕ) → Out [] text text
+  out_one : (hunk : Hunk) (rest : List Hunk) (text between after : List ℕ) (at : ℕ)
+      → Out rest text between
+      → OnlyAt hunk.new between at
+      → after ≡ swapped hunk.old hunk.new between at
+      → Out (hunk ∷ rest) text after
+
+abbrev pub TakesOutAll : List Hunk → (text : List ℕ) → File → Type 0
+TakesOutAll hunks text none = (after : List ℕ) → ¬ Out hunks text after
+TakesOutAll hunks text (some after) = Out hunks text after
+
+-- What the log says of a file at one time is what the file is now.
+abbrev pub IsNow : Side → File → Type 0
+IsNow Unknown _ = ⊥
+IsNow Missing file = file ≡ none
+IsNow (Holds text) file = file ≡ some text
+
+-- One of the change's descriptions, and not an empty one.
+pub data IsWay (way : List Hunk) : List (List Hunk) → Type 0 where
+  here : (first : Hunk) (rest : List Hunk) (others : List (List Hunk))
+      → way ≡ first ∷ rest → IsWay way (way ∷ others)
+  later : (other : List Hunk) (others : List (List Hunk)) → IsWay way others → IsWay way (other ∷ others)
+
+-- The file is just as the change left it, and the log says what was there before.
+abbrev pub IsExact : Change → File → (before : File) → Type 0
+IsExact change file none = IsNow change.after file × (change.before ≡ Missing)
+IsExact change file (some text) = IsNow change.after file × (change.before ≡ Holds text)
+
+-- What happens to a file when one change is taken back.
+pub data TakesBack (change : Change) (file : File) : (after : File) → Outcome → Type 0 where
+  -- It wasn't chosen, so the file stays as it is.
+  keeps : change.chosen ≡ false → TakesBack change file file Kept
+  -- The file is what it was before the change, byte for byte.
+  restores : (before : File) → change.chosen ≡ true → IsExact change file before → TakesBack change file before Restored
+  -- Someone edited the file since. Only the change's own hunks come out.
+  takes_out : (text after : List ℕ) (way : List Hunk) → change.chosen ≡ true
+      → ((before : File) → ¬ IsExact change file before)
+      → file ≡ some text → IsWay way change.ways → Out way text after
+      → TakesBack change file (some after) TakenOut
+  -- Neither is possible, so the file stays as it is, and the caller is told.
+  refuses : change.chosen ≡ true
+      → ((before : File) → ¬ IsExact change file before)
+      → ((text after : List ℕ) (way : List Hunk) → file ≡ some text → IsWay way change.ways → ¬ Out way text after)
+      → TakesBack change file file Conflict
+
+-- The same for all changes of a file, the latest first.
+pub data TakesBackEach : List Change → (file after : File) → List Outcome → Type 0 where
+  done : (file : File) → TakesBackEach [] file file []
+  next : (change : Change) (rest : List Change) (file between after : File) (outcome : Outcome) (outcomes : List Outcome)
+      → TakesBack change file between outcome
+      → TakesBackEach rest between after outcomes
+      → TakesBackEach (change ∷ rest) file after (outcome ∷ outcomes)
+
+abbrev pub TakesBackAll : List Change → (file after : File) → List Outcome → Type 0
+TakesBackAll changes = TakesBackEach (reverse changes)
