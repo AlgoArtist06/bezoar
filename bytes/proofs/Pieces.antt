@@ -66,3 +66,17 @@ pub same_bucket : (one other : List ℕ) (i j size : ℕ) → 12 ≤ size → pi
     → bucket (piece i 12 one) ≡ bucket (piece j 12 other)
 same_bucket one other i j size enough same =
   ap bucket (sym (shorter i 12 size one enough) ∙ ap (λ list. take 12 list) same ∙ shorter j 12 size other enough)
+
+-- For the count of different bytes: one more byte to look for `x` in.
+pub is_in_more : (x y : ℕ) (list : List ℕ) → is_in x (list ++ [ y ]) ≡ (is_in x list || eqb y x)
+is_in_more x y [] = grind
+is_in_more x y (z ∷ list) = grind (is_in_more x y list)
+
+pub drop_one : (list : List ℕ) (i x : ℕ) → get_elem? list i ≡ some x → drop i list ≡ x ∷ drop (suc i) list
+drop_one [] i x is = absurd cc
+drop_one (first ∷ rest) zero x is = grind
+drop_one (first ∷ rest) (suc i) x is = drop_one rest i x is
+
+pub distinct_more : (list : List ℕ) (i x : ℕ) → get_elem? list i ≡ some x
+    → distinct (drop i list) ≡ cond (is_in x (drop (suc i) list)) 0 1 + distinct (drop (suc i) list)
+distinct_more list i x is = ap distinct (drop_one list i x is)

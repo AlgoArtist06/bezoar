@@ -1,0 +1,66 @@
+-- Why taking the hunks out from the last to the first either finds the one possible result or shows that there is none.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.bytes.specs use OnlyAt, StandsAt
+from Rattle.undo.specs use File, Out, TakesOut, TakesOutAll, out_none, out_one, swapped
+from Rattle.undo.types use Hunk
+from native.List use drop, get_elem?, length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+same_spot : (written text : List ℕ) (i j : ℕ) → OnlyAt written text i → OnlyAt written text j → i ≡ j
+same_spot written text i j one other = other.1 i one.0
+
+-- There is at most one result.
+pub out_unique : (hunks : List Hunk) (text one other : List ℕ) → Out hunks text one → Out hunks text other → one ≡ other
+out_unique [] text _ _ (out_none _) (out_none _) = refl
+out_unique (hunk ∷ rest) text one other (out_one _ _ _ mid _ at out only is) (out_one _ _ _ mid2 _ at2 out2 only2 is2) =
+  let mids : mid ≡ mid2 = out_unique rest text mid mid2 out out2 in
+  let only3 : OnlyAt hunk.new mid at2 = subst (λ m. OnlyAt hunk.new m at2) (sym mids) only2 in
+  let spots : at ≡ at2 = same_spot hunk.new mid at at2 only only3 in
+  is ∙ (λ k. swapped hunk.old hunk.new (mids k) (spots k)) ∙ sym is2
+
+pub drop_one : (hunks : List Hunk) (i : ℕ) (hunk : Hunk) → get_elem? hunks i ≡ some hunk → drop i hunks ≡ hunk ∷ drop (suc i) hunks
+drop_one [] i hunk is = absurd cc
+drop_one (first ∷ rest) zero hunk is = grind
+drop_one (first ∷ rest) (suc i) hunk is = drop_one rest i hunk is
+
+pub drop_all : (hunks : List Hunk) → drop (length hunks) hunks ≡ []
+drop_all [] = refl
+drop_all (first ∷ rest) = drop_all rest
+
+-- If all hunks come out, then so do those from any place on.
+pub out_later : (hunks : List Hunk) (i : ℕ) (text after : List ℕ) → Out hunks text after
+    → (mid : List ℕ) × Out (drop i hunks) text mid
+out_later hunks zero text after out = (after, out)
+out_later [] (suc i) text after out = (after, out)
+out_later (hunk ∷ rest) (suc i) text after (out_one _ _ _ mid _ at out only is) = out_later rest i text mid out
+
+-- One more hunk came out.
+pub out_next : (hunks : List Hunk) (i : ℕ) (hunk : Hunk) (text now after : List ℕ) → get_elem? hunks i ≡ some hunk
+    → Out (drop (suc i) hunks) text now → TakesOut hunk.old hunk.new now (some after)
+    → Out (drop i hunks) text after
+out_next hunks i hunk text now after is out (at, only, result) =
+  subst (λ list. Out list text after) (sym (drop_one hunks i hunk is))
+    (out_one hunk (drop (suc i) hunks) text now after at out only result)
+
+-- One hunk can't come out, so there is no way to take them all out.
+pub out_stuck : (hunks : List Hunk) (i : ℕ) (hunk : Hunk) (text now : List ℕ) → get_elem? hunks i ≡ some hunk
+    → Out (drop (suc i) hunks) text now → TakesOut hunk.old hunk.new now none
+    → TakesOutAll hunks text none
+out_stuck hunks i hunk text now is out stuck after all =
+  let (mid, from_here) = out_later hunks i text after all in
+  go (drop i hunks) mid (drop_one hunks i hunk is) from_here
+  where
+    go : (list : List Hunk) (mid : List ℕ) → list ≡ hunk ∷ drop (suc i) hunks → Out list text mid → ⊥
+    go [] mid clash _ = absurd cc
+    go (first ∷ rest) mid same (out_one _ _ _ between _ at before only _) =
+      let first_is : first ≡ hunk = cc in
+      let rest_is : rest ≡ drop (suc i) hunks = cc in
+      let between_is : between ≡ now =
+        out_unique (drop (suc i) hunks) text between now (subst (λ list. Out list text between) rest_is before) out in
+      stuck at (coe 0 1 (k. OnlyAt ((first_is k).new) (between_is k) at) only)
+
+pub out_end : (hunks : List Hunk) (text : List ℕ) → Out (drop (length hunks) hunks) text text
+out_end hunks text = subst (λ list. Out list text text) (sym (drop_all hunks)) (out_none text)

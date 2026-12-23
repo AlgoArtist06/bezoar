@@ -1,0 +1,80 @@
+-- Why one pass over the items puts each reached one into just one list.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.plan.specs use IsIn, IsReached, IsSettled, MayUndo
+from Rattle.plan.types use Item, Plan, Unrelated
+from native.List use get_elem?, length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+in_more : (list : List ℕ) (x y : ℕ) → IsIn y (list ++ [ x ]) → IsIn y list ⊎ (x ≡ y)
+in_more [] x y (zero, is) = inr cc
+in_more [] x y (suc at, is) = absurd cc
+in_more (z ∷ list) x y (zero, is) = inl (0, is)
+in_more (z ∷ list) x y (suc at, is) = elim (in_more list x y (at, is)) [ inl old ↦ inl (suc old.0, old.1) | inr new ↦ inr new ]
+
+still_in : (list : List ℕ) (x y : ℕ) → IsIn y list → IsIn y (list ++ [ x ])
+still_in [] x y (at, is) = absurd cc
+still_in (z ∷ list) x y (zero, is) = (0, is)
+still_in (z ∷ list) x y (suc at, is) = let it = still_in list x y (at, is) in (suc it.0, it.1)
+
+now_in : (list : List ℕ) (x : ℕ) → IsIn x (list ++ [ x ])
+now_in [] x = (0, refl)
+now_in (z ∷ list) x = let it = now_in list x in (suc it.0, it.1)
+
+abbrev pub Reports : List Item → ℕ → Type 0
+Reports items i = IsReached items i × (¬ MayUndo items i)
+
+-- A list holds just the places below `i` that have the property.
+abbrev pub Holds : (ℕ → Type 0) → ℕ → List ℕ → Type 0
+Holds Is i list = (j : ℕ) → IsIn j list ↔ ((j < i) × Is j)
+
+pub starts : (Is : ℕ → Type 0) → Holds Is 0 []
+starts Is j = (λ (at, is). absurd cc, λ (below, _). absurd omega)
+
+pub takes : (Is : ℕ → Type 0) (i : ℕ) (list : List ℕ) → Holds Is i list → Is i → Holds Is (suc i) (list ++ [ i ])
+takes Is i list known is j = (there, back)
+  where
+    there : IsIn j (list ++ [ i ]) → (j < suc i) × Is j
+    there held = elim (in_more list i j held) [
+        inl old ↦ let it = (known j).0 old in (omega it.0, it.1)
+      | inr here ↦ (omega here, coe 0 1 (k. Is (here k)) is)
+      ]
+    last : j < suc i → (j < i) ⊎ (j ≡ i)
+    last below = omega
+    back : (j < suc i) × Is j → IsIn j (list ++ [ i ])
+    back (below, it) = elim (last below) [
+        inl before ↦ still_in list i j ((known j).1 (before, it))
+      | inr here ↦ coe 0 1 (k. IsIn (sym here k) (list ++ [ i ])) (now_in list i)
+      ]
+
+pub skips : (Is : ℕ → Type 0) (i : ℕ) (list : List ℕ) → Holds Is i list → ¬ Is i → Holds Is (suc i) list
+skips Is i list known is_not j = (there, back)
+  where
+    there : IsIn j list → (j < suc i) × Is j
+    there held = let it = (known j).0 held in (omega it.0, it.1)
+    last : j < suc i → (j < i) ⊎ (j ≡ i)
+    last below = omega
+    back : (j < suc i) × Is j → IsIn j list
+    back (below, it) = elim (last below) [
+        inl before ↦ (known j).1 (before, it)
+      | inr here ↦ absurd (is_not (coe 0 1 (k. Is (here k)) it))
+      ]
+
+in_bounds : (items : List Item) (j : ℕ) (item : Item) → get_elem? items j ≡ some item → j < length items
+in_bounds [] j item is = absurd cc
+in_bounds (x ∷ items) zero item is = omega
+in_bounds (x ∷ items) (suc j) item is = omega (in_bounds items j item is)
+
+pub ends : (items : List Item) (i : ℕ) (undo report : List ℕ) → i ≡ length items
+    → Holds (MayUndo items) i undo → Holds (Reports items) i report
+    → IsSettled items (record { undo = undo; report = report })
+ends items i undo report all undoes reports = record {
+  undoes = λ j. (λ held. ((undoes j).0 held).1,
+    λ may. (undoes j).1 (omega (in_bounds items j may.0 may.1, all), may));
+  reports = λ j. (λ held. ((reports j).0 held).1,
+    λ may. (reports j).1 (omega (in_bounds items j may.0.0 may.0.1, all), may));
+}
