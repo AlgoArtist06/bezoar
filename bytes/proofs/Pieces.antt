@@ -154,3 +154,21 @@ first_name name text from at place known between i above below alone = elim (whe
   where
     where_is : (i : ℕ) → (i < at) ⊎ (at ≤ i)
     where_is i = omega
+
+one_more : (i : ℕ) → i + 1 ≡ suc i
+one_more i = omega
+
+-- The same, with `i + 1` as the code writes it.
+pub take_next : (list : List ℕ) (i x : ℕ) → get_elem? list i ≡ some x → take (i + 1) list ≡ take i list ++ [ x ]
+take_next list i x is = ap (λ n. take n list) (one_more i) ∙ take_more i list x is
+
+pub piece_next : (text : List ℕ) (at i x : ℕ) → get_elem? text (at + i) ≡ some x → piece at (i + 1) text ≡ piece at i text ++ [ x ]
+piece_next text at i x is = ap (λ n. piece at n text) (one_more i) ∙ piece_more at i text x is
+
+pub hash_next : (hash : ℕ) (list more : List ℕ) (x : ℕ) → more ≡ list ++ [ x ] → hash_from hash more ≡ hash_from hash list * 16 + x
+hash_next hash list more x is = ap (hash_from hash) is ∙ hash_more hash list x
+
+pub there_is : (list : List ℕ) (i : ℕ) → i < length list → (x : ℕ) × (get_elem? list i ≡ some x)
+there_is [] i below = absurd omega
+there_is (x ∷ list) zero below = (x, refl)
+there_is (x ∷ list) (suc i) below = there_is list i omega

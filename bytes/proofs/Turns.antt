@@ -1,0 +1,108 @@
+-- One turn of each loop, for the goals that the default tactic leaves.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.bytes.crate.proofs.Buckets use Filled, filled_more
+from Rattle.bytes.crate.proofs.Pieces use
+    distinct_more, drop_one, elem_drop, elem_piece, is_in_more, length_piece, pieces_differ, take_more, same_bucket
+from Rattle.bytes.crate.proofs.Sharing use NoneBelow, none_in_bucket, none_more, not_telling
+from Rattle.bytes.specs use
+    AllFit, IsIn, IsIndex, IsPieceIn, SamePiece, SharedAt, StandsAt, bucket, distinct, hash_from, is_in, piece, telling
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, length-drop, set, take, take_of_length-le
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub one_byte_off : (needle text : List ℕ) (at i x y : ℕ) → i < length needle
+    → get_elem? text (at + i) ≡ some x → get_elem? needle i ≡ some y → ¬ (x ≡ y) → ¬ StandsAt needle text at
+one_byte_off needle text at i x y below at_text at_needle differ (_, same) =
+  pieces_differ (piece at (length needle) text) needle i x y (elem_piece at (length needle) i text below ∙ at_text) at_needle differ same
+
+pub one_byte_apart : (one other : List ℕ) (i j size k x y : ℕ) → k < size
+    → get_elem? one (i + k) ≡ some x → get_elem? other (j + k) ≡ some y → ¬ (x ≡ y) → ¬ (piece i size one ≡ piece j size other)
+one_byte_apart one other i j size k x y below at_one at_other differ =
+  pieces_differ (piece i size one) (piece j size other) k x y
+    (elem_piece i size k one below ∙ at_one) (elem_piece j size k other below ∙ at_other) differ
+
+-- Looking for the byte `x` among the ones after place `i`: one more place is seen.
+pub looks_on : (text : List ℕ) (at size i j x y : ℕ) (seen now : Bool) → i < j → j < size
+    → get_elem? text (at + j) ≡ some y
+    → seen ≡ is_in x (take (j - suc i) (drop (suc i) (piece at size text)))
+    → ((y ≡ x) × (now ≡ true)) ⊎ ((¬ (y ≡ x)) × (now ≡ seen))
+    → now ≡ is_in x (take (suc j - suc i) (drop (suc i) (piece at size text)))
+looks_on text at size i j x y seen now after below at_j known way =
+  let rest = drop (suc i) (piece at size text) in
+  let place : suc i + (j - suc i) ≡ j = omega in
+  let here : get_elem? rest (j - suc i) ≡ some y =
+    elem_drop (suc i) (j - suc i) (piece at size text) ∙ ap (λ n. get_elem? (piece at size text) n) place ∙ elem_piece at size j text below ∙ at_j in
+  let count : suc j - suc i ≡ suc (j - suc i) = omega in
+  let longer : is_in x (take (suc j - suc i) rest) ≡ (is_in x (take (j - suc i) rest) || eqb y x) =
+    ap (λ n. is_in x (take n rest)) count ∙ ap (is_in x) (take_more (j - suc i) rest y here) ∙ is_in_more x y (take (j - suc i) rest) in
+  elim way [
+      inl yes_same ↦ grind only (longer, yes_same.0, yes_same.1)
+    | inr other ↦ grind only (longer, other.0, other.1, known)
+    ]
+
+-- The place `i` is done, so the count takes in its byte.
+pub counts_on : (text : List ℕ) (at size i j x count now : ℕ) (seen : Bool) → i < size → size ≤ j → at + size ≤ length text
+    → get_elem? text (at + i) ≡ some x
+    → count ≡ distinct (drop (suc i) (piece at size text))
+    → seen ≡ is_in x (take (j - suc i) (drop (suc i) (piece at size text)))
+    → ((seen ≡ false) × (now ≡ count + 1)) ⊎ ((seen ≡ true) × (now ≡ count))
+    → now ≡ distinct (drop i (piece at size text))
+counts_on text at size i j x count now seen below done fits at_i known is_seen way =
+  let rest = drop (suc i) (piece at size text) in
+  let short : length rest ≤ j - suc i = grind (length-drop, length_piece at size text fits) in
+  let whole : seen ≡ is_in x rest = is_seen ∙ ap (is_in x) (take_of_length-le rest short) in
+  let more = distinct_more (piece at size text) i x (elem_piece at size i text below ∙ at_i) in
+  elim way [
+      inl new ↦ grind only (more, whole, new.0, new.1, known)
+    | inr old ↦ grind only (more, whole, old.0, old.1, known)
+    ]
+
+-- The hash of 12 bytes fits in 64 bits.
+power_next : (i : ℕ) → 16 ^ (i + 1) ≡ 16 ^ i * 16
+power_next i = grind
+
+power_up : (i k : ℕ) → 16 ^ i ≤ 16 ^ (i + k)
+power_up i zero = grind
+power_up i (suc k) =
+  let next : 16 ^ (i + suc k) ≡ 16 ^ (i + k) * 16 = ap (λ n. 16 ^ n) (sum i k) ∙ power_next (i + k) in
+  omega (power_up i k, next)
+  where
+    sum : (i k : ℕ) → i + suc k ≡ (i + k) + 1
+    sum i k = omega
+
+power_below : (i : ℕ) → i < 12 → 16 ^ i ≤ 17592186044416
+power_below i below =
+  let whole : i + (11 - i) ≡ 11 = omega in
+  let last : 16 ^ (i + (11 - i)) ≡ 17592186044416 = ap (λ n. 16 ^ n) whole in
+  omega (power_up i (11 - i), last)
+
+pub hash_fits : (hash i x : ℕ) → hash + 17 ≤ 17 * 16 ^ i → i < 12 → x < 256 → hash * 16 + x < 18446744073709551616
+hash_fits hash i x known below small = omega (power_below i below)
+
+pub hash_grows : (hash i x : ℕ) → hash + 17 ≤ 17 * 16 ^ i → x < 256 → (hash * 16 + x) + 17 ≤ 17 * 16 ^ (i + 1)
+hash_grows hash i x known small = omega (power_next i)
+
+pub all_empty : (buckets : List (List ℕ)) (new : List ℕ) → new ≡ [] → ((k : ℕ) (home : List ℕ) → get_elem? buckets k ≡ some home → home ≡ [])
+    → (k : ℕ) (home : List ℕ) → get_elem? (buckets ++ [ new ]) k ≡ some home → home ≡ []
+all_empty [] new is known zero home at = (let both : some new ≡ some home = at in cc)
+all_empty [] new is known (suc k) home at = absurd cc
+all_empty (first ∷ buckets) new is known zero home at = known zero home at
+all_empty (first ∷ buckets) new is known (suc k) home at = all_empty buckets new is (λ n. known (suc n)) k home at
+
+-- `shared`: place `i` of `one` is done.
+pub shares_nothing : (one text home : List ℕ) (buckets : List (List ℕ)) (i size : ℕ) (found : Option ℕ) → IsIndex text buckets
+    → 12 ≤ size → get_elem? buckets (bucket (piece i 12 one)) ≡ some home → IsPieceIn one i text home size found
+    → NoneBelow one text size i → (found ≡ none) ⊎ (telling (piece i size one) ≡ false)
+    → NoneBelow one text size (suc i)
+shares_nothing one text home buckets i size found index enough here searched known way =
+  none_more one text size i known (elim way [
+      inl nothing ↦ none_in_bucket one text home buckets i size index
+        (λ other j same. same_bucket one other i j size enough same) enough here
+        (subst (IsPieceIn one i text home size) nothing searched)
+    | inr dull ↦ not_telling one text i size dull
+    ])

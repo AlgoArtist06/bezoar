@@ -3,12 +3,15 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.bytes.crate.given use
-    bucket-given, find_from-given, impl-Index-new-given, impl-Index-shared-given, is_telling-given, same-given, same_piece-given,
+    bucket-given, find_from-given, find_name-given, find_piece-given, impl-Index-new-given, impl-Index-shared-given, is_telling-given, same-given, same_piece-given,
     stands_at-given
-from Rattle.bytes.specs use IsIn, SharedAt, StandsAt, bucket, distinct, hash_from, is_in, piece
+from Rattle.bytes.crate.proofs.Buckets use Filled
+from Rattle.bytes.crate.proofs.Pieces use NoNameIn
+from Rattle.bytes.crate.proofs.Sharing use NoneBelow
+from Rattle.bytes.specs use IsIn, SamePiece, SharedAt, StandsAt, distinct, hash_from, is_in, piece
 from native.Bool use eqb
 from native.List use drop, get_elem?, length, take
-from std.List use List
+from std.List use List, []
 from std.Option use some
 from std.Path use ◌≡◌
 
@@ -52,4 +55,33 @@ abbrev pub same_piece {𝓁} : same_piece-given {𝓁, _}
 same_piece = record {
   loop-k = λ now. (now.k ≤ now.size) × (piece now.i now.k now.one.now ≡ piece now.j now.k now.other.now);
   loop-k-measure = λ now. now.size - now.k;
+}
+
+abbrev pub find_name {𝓁} : find_name-given {𝓁, _}
+find_name = record {
+  places = λ now. (now.from ≤ now.at) × NoNameIn now.name.now now.text.now now.from now.at;
+  places-measure = λ now. suc (length now.text) - now.at;
+}
+
+abbrev pub find_piece {𝓁} : find_piece-given {𝓁, _}
+find_piece = record {
+  loop-k = λ now. (now.k ≤ length now.places.now)
+      × ((n place : ℕ) → n < now.k → get_elem? now.places.now n ≡ some place
+        → ¬ SamePiece now.one.now now.i now.other.now now.size place);
+  loop-k-measure = λ now. length now.places - now.k;
+}
+
+abbrev pub impl-Index-new {𝓁} : impl-Index-new-given {𝓁, _}
+impl-Index-new = record {
+  loop-b = λ now. (now.b ≤ 65521) × (length now.buckets ≡ now.b)
+      × ((k : ℕ) (home : List ℕ) → get_elem? now.buckets k ≡ some home → home ≡ []);
+  loop-b-measure = λ now. 65521 - now.b;
+  loop-at = λ now. Filled now.text now.buckets now.at;
+  loop-at-measure = λ now. length now.text - now.at;
+}
+
+abbrev pub impl-Index-shared {𝓁} : impl-Index-shared-given {𝓁, _}
+impl-Index-shared = record {
+  loop-i = λ now. NoneBelow now.one.now now.fields_of-self.text now.size now.i;
+  loop-i-measure = λ now. length now.one - now.i;
 }

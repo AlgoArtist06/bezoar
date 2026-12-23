@@ -4,7 +4,165 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Buckets
 pub mod Pieces
 pub mod Sharing
+pub mod Turns
 
+from Buckets use Filled, filled_more
+from Pieces use hash_next, piece_next, take_next, there_is
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.bytes.crate.needs use
+    bucket-loop-i-preserved-goal, bucket-overflow_add-hash-goal, find_piece-overflow_sub-len-goal,
+    find_piece-returns-then-same_piece-goal, find_piece-same_piece-requires-goal, impl-Index-new-loop-at-preserved-goal,
+    impl-Index-new-loop-b-preserved-goal, impl-Index-shared-find_piece-requires-goal, impl-Index-shared-loop-i-preserved-goal,
+    is_telling-loop-i-preserved-goal, is_telling-loop-j-preserved-goal, same_piece-returns-then-one-other-goal,
+    stands_at-returns-then-text-needle-goal
+from Rattle.bytes.specs use IsIn, IsPieceIn, bucket, distinct, hash_from, is_in, piece
 from Rattle.core.specs.Lemmas.Auto use with_elements
+from Sharing use NoneBelow
+from Turns use
+    all_empty, counts_on, hash_fits, hash_grows, looks_on, one_byte_apart, one_byte_off, shares_nothing
+from native.List use drop, take, get_elem?, length, length-append, set, take_of_length-le
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub ruleset default_tactic = (with_elements)
+pub ruleset default_tactic = (with_elements, piece_next, take_next, take_of_length-le)
+
+pub stands_at-returns-then-text-needle {𝓁} : stands_at-returns-then-text-needle-goal {𝓁}
+stands_at-returns-then-text-needle known =
+  (λ clash. absurd cc,
+    λ stands. absurd (one_byte_off known.args.needle.now known.args.text.now known.args.at known.loop-i.i
+      known.element-text.value known.element-needle.value (omega only (known.loop-i-test.is, known.len-3.ensures.value))
+      known.element-text.is known.element-needle.is known.if-text-needle.is stands))
+
+pub is_telling-loop-j-preserved {𝓁} : is_telling-loop-j-preserved-goal {𝓁}
+is_telling-loop-j-preserved known =
+  let next : known.j-2.result ≡ suc known.loop-j.j = omega only known.j-2.is in
+  let (after, _, seen) = known.loop-j.invariant in
+  (omega only (known.j-2.is, after), omega only (known.j-2.is, known.loop-j-test.is), λ x at_x.
+    let x_is : known.element-text-2.value ≡ x = (let both : some known.element-text-2.value ≡ some x = sym known.element-text-2.is ∙ at_x in cc) in
+    let i = known.i.result in
+    subst (λ n. known.if-text-text.seen ≡ is_in x (take (n - suc i) (drop (suc i) (piece known.args.at known.args.size known.args.text.now))))
+      (sym next)
+      (looks_on known.args.text.now known.args.at known.args.size i known.loop-j.j x known.element-text.value known.loop-j.seen
+        known.if-text-text.seen after known.loop-j-test.is known.element-text.is (seen x at_x)
+        (elim known.if-text-text.branch [
+            inl way ↦ inl (way.if-text-text.is ∙ x_is, way.seen-is)
+          | inr way ↦ inr (λ same. way.if-text-text.is (same ∙ sym x_is), way.seen-is)
+          ])))
+
+pub is_telling-loop-i-preserved {𝓁} : is_telling-loop-i-preserved-goal {𝓁}
+is_telling-loop-i-preserved known =
+  let i = known.i.result in
+  let (inside, counted, few) = known.loop-i.invariant in
+  let place : known.loop-i.i ≡ suc i = omega only (known.i.is, known.loop-i-test.is) in
+  let (x, at_x) = there_is known.args.text.now (known.args.at + i) (omega only (known.requires, place, inside)) in
+  let seen = known.loop-j.invariant.2 x at_x in
+  let way = known.if-not-seen.branch in
+  (omega only (place, inside),
+    counts_on known.args.text.now known.args.at known.args.size i known.loop-j.j x known.loop-i.count known.if-not-seen.count known.loop-j.seen
+      (omega only (place, inside)) known.loop-j-test.is known.requires at_x
+      (counted ∙ ap (λ n. distinct (drop n (piece known.args.at known.args.size known.args.text.now))) place) seen
+      (elim way [
+          inl new ↦ inl (new.if-not-seen.is, new.count-is ∙ new.count.is)
+        | inr old ↦ inr (old.if-not-seen.is, old.count-is)
+        ]),
+    elim way [
+        inl new ↦ omega only (new.count-is, new.count.is, few, place, inside)
+      | inr old ↦ omega only (old.count-is, few, place, inside)
+      ])
+
+pub bucket-overflow_add-hash {𝓁} : bucket-overflow_add-hash-goal {𝓁}
+bucket-overflow_add-hash known = hash_fits known.loop-i.hash known.loop-i.i known.element-text.value known.loop-i.invariant.1
+  known.loop-i-test.is known.ranges-text.value
+
+pub bucket-loop-i-preserved {𝓁} : bucket-loop-i-preserved-goal {𝓁}
+bucket-loop-i-preserved known =
+  let hash = known.loop-i.hash in
+  let i = known.loop-i.i in
+  let x = known.element-text.value in
+  let text = known.args.text.now in
+  let (_, bound, is) = known.loop-i.invariant in
+  let longer = piece_next text known.args.at i x known.element-text.is in
+  coe 1 0
+    (k. (known.i.is k ≤ 12) × (known.hash.is k + 17 ≤ 17 * 16 ^ known.i.is k) × (known.hash.is k ≡ hash_from 0 (piece known.args.at (known.i.is k) text)))
+    (omega only known.loop-i-test.is, hash_grows hash i x bound known.ranges-text.value,
+      ap (λ h. h * 16 + x) is ∙ sym (hash_next 0 (piece known.args.at i text) (piece known.args.at (i + 1) text) x longer))
+
+pub impl-Index-new-loop-b-preserved {𝓁} : impl-Index-new-loop-b-preserved-goal {𝓁}
+impl-Index-new-loop-b-preserved known =
+  let more = known.push.ensures.value in
+  (omega only (known.b.is, known.loop-b-test.is),
+    grind only (more, known.b.is, known.loop-b.invariant.1, length-append),
+    subst (λ (all : List (List ℕ)). (k : ℕ) (home : List ℕ) → get_elem? all k ≡ some home → home ≡ []) (sym more)
+      (all_empty known.loop-b.buckets known.new.result known.new.ensures.value known.loop-b.invariant.2))
+
+pub impl-Index-new-loop-at-preserved {𝓁} : impl-Index-new-loop-at-preserved-goal {𝓁}
+impl-Index-new-loop-at-preserved known =
+  let text = known.args.text in
+  let at = known.loop-at.at in
+  let buckets = known.loop-at.buckets in
+  let before = known.deref_mut.ensures.before in
+  let own : known.bucket-home.result ≡ bucket (piece at 12 text) =
+    known.bucket-home.ensures.value ∙ ap (λ t. bucket (piece at 12 t)) known.deref.ensures.value in
+  let here : get_elem? buckets (bucket (piece at 12 text)) ≡ some known.element-value.value =
+    sym (λ k. get_elem? (before k) (own k)) ∙ known.element-value.is in
+  let all : known.borrow-deref_mut.new ≡ set buckets (bucket (piece at 12 text)) (known.element-value.value ++ [ at ]) =
+    sym known.deref_mut.ensures.after ∙ known.end-value ∙ λ k. set (before k) (own k) (known.push-then-len-ge12.ensures.value k) in
+  let fits : at + 12 ≤ length text = omega only (known.if-at-len.is, known.if-len-ge12.is, known.len.ensures.value, known.len-then-at-len.ensures.value) in
+  let next : known.at.result ≡ suc at = omega only known.at.is in
+  coe 1 0 (k. Filled text (all k) (next k)) (filled_more text buckets at known.element-value.value known.loop-at.invariant fits here)
+
+pub find_piece-overflow_sub-len {𝓁} : find_piece-overflow_sub-len-goal {𝓁}
+find_piece-overflow_sub-len known =
+  omega only (known.requires.1 known.element-places.value (known.loop-k.k, known.element-places.is), known.len-2.ensures.value)
+
+pub find_piece-same_piece-requires {𝓁} : find_piece-same_piece-requires-goal {𝓁}
+find_piece-same_piece-requires known =
+  (known.requires.0, omega only (known.requires.1 known.element-places.value (known.loop-k.k, known.element-places.is),
+    known.len-2.ensures.value, known.if-len-size.is))
+
+pub find_piece-returns-then-same_piece {𝓁} : find_piece-returns-then-same_piece-goal {𝓁}
+find_piece-returns-then-same_piece known =
+  (omega only (known.requires.1 known.element-places.value (known.loop-k.k, known.element-places.is),
+      known.len-2.ensures.value, known.if-len-size.is),
+    known.same_piece.ensures.value.0 known.if-same_piece.is)
+
+pub same_piece-returns-then-one-other {𝓁} : same_piece-returns-then-one-other-goal {𝓁}
+same_piece-returns-then-one-other known =
+  (λ clash. absurd cc,
+    λ same. absurd (one_byte_apart known.args.one.now known.args.other.now known.args.i known.args.j known.args.size known.loop-k.k
+      known.element-one.value known.element-other.value known.loop-k-test.is known.element-one.is known.element-other.is
+      known.if-one-other.is same))
+
+pub impl-Index-shared-find_piece-requires {𝓁} : impl-Index-shared-find_piece-requires-goal {𝓁}
+impl-Index-shared-find_piece-requires known =
+  let index = known.invariant_of-self.complete in
+  (omega only (known.if-i-len.is, known.if-len-size.is, known.len.ensures.value, known.len-then-i-len.ensures.value),
+    λ place held.
+      let fits = index.only known.bucket.result place known.element-value.value
+        (sym (ap (λ (all : List (List ℕ)). get_elem? all known.bucket.result) known.deref-then-len-size.ensures.value) ∙ known.element-value.is)
+        (subst (λ places. IsIn places place) known.deref-then-len-size-2.ensures.value held) in
+      omega only (fits, ap length known.deref.ensures.value))
+
+pub impl-Index-shared-loop-i-preserved {𝓁} : impl-Index-shared-loop-i-preserved-goal {𝓁}
+impl-Index-shared-loop-i-preserved known =
+  let one = known.args.one.now in
+  let text = known.fields_of-self.text in
+  let buckets = known.fields_of-self.buckets in
+  let i = known.loop-i.i in
+  let size = known.args.size in
+  let next : known.i.result ≡ suc i = omega only known.i.is in
+  let here : get_elem? buckets (bucket (piece i 12 one)) ≡ some known.element-value.value =
+    sym (λ k. get_elem? (known.deref-then-len-size.ensures.value k) (known.bucket.ensures.value k)) ∙ known.element-value.is in
+  let searched : IsPieceIn one i text known.element-value.value size known.find_piece.result =
+    coe 0 1 (k. IsPieceIn one i (known.deref.ensures.value k) (known.deref-then-len-size-2.ensures.value k) size known.find_piece.result)
+      known.find_piece.ensures.value in
+  subst (NoneBelow one text size) (sym next)
+    (shares_nothing one text known.element-value.value buckets i size known.find_piece.result known.invariant_of-self.complete
+      known.requires here searched known.loop-i.invariant
+      (elim known.after-match-find_piece.branch [
+          inl way ↦ inr (sym way.is_telling.ensures.value ∙ way.if-is_telling.is)
+        | inr way ↦ inl way.in-None.is
+        ]))
