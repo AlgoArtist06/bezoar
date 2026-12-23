@@ -4,6 +4,6 @@ version = "0.1.0"
 edition = "2024"
 
 [lib]
-path = "../../../json/src/lib.rs"
+path = "../../../target/plain/json/src/lib.rs"
 
 [dependencies]

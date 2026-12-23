@@ -1,0 +1,343 @@
+//! Reads one JSON value, as RFC 8259 defines it. Texts are bytes, in UTF-8 if the input is.
+
+#![targets("x86_64-linux")]
+
+mod access;
+
+#[derive(Clone, Drop)]
+pub enum Json {
+    Null,
+    Bool(bool),
+    /// The number as it is written.
+    Number(Vec<u8>),
+    Text(Vec<u8>),
+    List(Vec<Json>),
+    Object(Vec<(Vec<u8>, Json)>),
+}
+
+/// Deeper values are refused, so that a hostile line can't use up the stack.
+pub const MAX_DEPTH: u8 = 128;
+
+/// The value that the whole text is, or nothing if it isn't JSON.
+#[never_panics]
+pub fn parse(text: &[u8]) -> Option<Json>
+    ensures { (value : types.Json) → result ≡ Some value → specs.IsJson value text.now }
+{
+    let (value, rest) = element(text, MAX_DEPTH)?;
+    if rest.is_empty() { Some(value) } else { None }
+}
+
+/// Leaves out the blanks at the start.
+#[total]
+fn space(mut text: &[u8]) -> &[u8]
+    ensures { specs.LeavesOut specs.IsSpace text.now result.now }
+{
+    'blanks: while let [byte, rest @ ..] = text {
+        if !matches!(*byte, b' ' | b'\t' | b'\n' | b'\r') {
+            return text;
+        }
+        text = rest;
+    }
+    text
+}
+
+/// What follows `word`, if the text starts with it.
+#[total]
+fn after<'a>(word: &[u8], text: &'a [u8]) -> Option<&'a [u8]>
+    ensures { (rest : _) → result ≡ Some rest → text.now ≡ word.now ++ rest.now }
+{
+    let mut left = text;
+    let mut i = 0;
+    while i < word.len() {
+        match left {
+            [byte, rest @ ..] => {
+                if *byte != word[i] {
+                    return None;
+                }
+                left = rest;
+            }
+            [] => return None,
+        }
+        i += 1;
+    }
+    Some(left)
+}
+
+/// A value with blanks on both sides, and the text after it.
+#[never_panics]
+fn element(text: &[u8], depth: u8) -> Option<(Json, &[u8])>
+    ensures { (value : _) (rest : _) → result ≡ Some (value, rest) → specs.LeavesOut (specs.IsElement value) text.now rest.now }
+{
+    let (value, rest) = value(space(text), depth)?;
+    Some((value, space(rest)))
+}
+
+#[never_panics]
+fn value(text: &[u8], depth: u8) -> Option<(Json, &[u8])>
+    ensures { (value : _) (rest : _) → result ≡ Some (value, rest) → specs.LeavesOut (specs.IsValue value) text.now rest.now }
+{
+    if depth == 0 {
+        return None;
+    }
+    let [byte, inside @ ..] = text else { return None };
+    match *byte {
+        b'n' => {
+            let rest = after(b"null", text)?;
+            Some((Json::Null, rest))
+        }
+        b't' => {
+            let rest = after(b"true", text)?;
+            Some((Json::Bool(true), rest))
+        }
+        b'f' => {
+            let rest = after(b"false", text)?;
+            Some((Json::Bool(false), rest))
+        }
+        b'"' => {
+            let (meaning, rest) = string(inside)?;
+            Some((Json::Text(meaning), rest))
+        }
+        b'[' => {
+            let (items, rest) = list(inside, depth - 1)?;
+            Some((Json::List(items), rest))
+        }
+        b'{' => {
+            let (fields, rest) = object(inside, depth - 1)?;
+            Some((Json::Object(fields), rest))
+        }
+        _ => {
+            let rest = number(text)?;
+            Some((Json::Number(before(text, rest)), rest))
+        }
+    }
+}
+
+/// The items of a list, after its `[`.
+#[never_panics]
+fn list(text: &[u8], depth: u8) -> Option<(Vec<Json>, &[u8])>
+    ensures { (items : _) (rest : _) → result ≡ Some (items, rest) → specs.LeavesOut (specs.IsList items) text.now rest.now }
+{
+    let mut items = Vec::new();
+    if let [b']', rest @ ..] = space(text) {
+        return Some((items, rest));
+    }
+    let mut left = text;
+    'items: loop {
+        let (item, rest) = element(left, depth)?;
+        items.push(item);
+        match rest {
+            [b',', rest @ ..] => left = rest,
+            [b']', rest @ ..] => return Some((items, rest)),
+            _ => return None,
+        }
+    }
+}
+
+/// The fields of an object, after its `{`.
+#[never_panics]
+fn object(text: &[u8], depth: u8) -> Option<(Vec<(Vec<u8>, Json)>, &[u8])>
+    ensures { (fields : _) (rest : _) → result ≡ Some (fields, rest) → specs.LeavesOut (specs.IsObject fields) text.now rest.now }
+{
+    let mut fields = Vec::new();
+    if let [b'}', rest @ ..] = space(text) {
+        return Some((fields, rest));
+    }
+    let mut left = text;
+    'fields: loop {
+        let (name, rest) = name(left)?;
+        let (item, rest) = element(rest, depth)?;
+        fields.push((name, item));
+        match rest {
+            [b',', rest @ ..] => left = rest,
+            [b'}', rest @ ..] => return Some((fields, rest)),
+            _ => return None,
+        }
+    }
+}
+
+/// A field's name with its colon.
+#[total]
+fn name(text: &[u8]) -> Option<(Vec<u8>, &[u8])>
+    ensures { (name : _) (rest : _) → result ≡ Some (name, rest) → specs.LeavesOut (specs.IsName name) text.now rest.now }
+{
+    let [b'"', inside @ ..] = space(text) else { return None };
+    let (name, rest) = string(inside)?;
+    let [b':', rest @ ..] = space(rest) else { return None };
+    Some((name, rest))
+}
+
+/// What a string means, after its first quote.
+#[total]
+fn string(text: &[u8]) -> Option<(Vec<u8>, &[u8])>
+    ensures { (meaning : _) (rest : _) → result ≡ Some (meaning, rest) → specs.LeavesOut (specs.IsString meaning) text.now rest.now }
+{
+    let mut meaning = Vec::new();
+    let mut left = text;
+    'bytes: while let [byte, rest @ ..] = left {
+        match *byte {
+            b'"' => return Some((meaning, rest)),
+            b'\\' => {
+                let (code, rest) = escape(rest)?;
+                push_utf8(&mut meaning, code);
+                left = rest;
+            }
+            0..=0x1f => return None,
+            byte => {
+                meaning.push(byte);
+                left = rest;
+            }
+        }
+    }
+    None
+}
+
+/// The character that an escape stands for, after its backslash.
+#[total]
+fn escape(text: &[u8]) -> Option<(u32, &[u8])>
+    ensures { (code : _) (rest : _) → result ≡ Some (code, rest) → (code < 0x110000) × specs.LeavesOut (specs.IsEscape rest.now code) text.now rest.now }
+{
+    let [byte, rest @ ..] = text else { return None };
+    let code = match *byte {
+        b'"' => 0x22,
+        b'\\' => 0x5c,
+        b'/' => 0x2f,
+        b'b' => 0x08,
+        b'f' => 0x0c,
+        b'n' => 0x0a,
+        b'r' => 0x0d,
+        b't' => 0x09,
+        b'u' => return unicode(rest),
+        _ => return None,
+    };
+    Some((code, rest))
+}
+
+/// The character of a `\u` escape. Half of a pair stands for U+FFFD, the sign for a broken character.
+#[total]
+fn unicode(text: &[u8]) -> Option<(u32, &[u8])>
+    ensures { (code : _) (rest : _) → result ≡ Some (code, rest) → (code < 0x110000) × specs.LeavesOut (specs.IsUnicode rest.now code) text.now rest.now }
+{
+    let (first, rest) = hex4(text)?;
+    if first < 0xd800 || first >= 0xe000 {
+        return Some((first, rest));
+    }
+    if first < 0xdc00 {
+        if let [b'\\', b'u', more @ ..] = rest {
+            if let Some((second, after)) = hex4(more) {
+                if second >= 0xdc00 && second < 0xe000 {
+                    return Some((0x10000 + (first - 0xd800) * 0x400 + (second - 0xdc00), after));
+                }
+            }
+        }
+    }
+    Some((0xfffd, rest))
+}
+
+/// The number that four hexadecimal digits give.
+#[total]
+fn hex4(text: &[u8]) -> Option<(u32, &[u8])>
+    ensures { (code : _) (rest : _) → result ≡ Some (code, rest) → (code < 0x10000) × specs.LeavesOut (specs.IsHex4 code) text.now rest.now }
+{
+    let [a, b, c, d, rest @ ..] = text else { return None };
+    let (a, b, c, d) = (hex(*a)?, hex(*b)?, hex(*c)?, hex(*d)?);
+    Some((a * 0x1000 + b * 0x100 + c * 0x10 + d, rest))
+}
+
+#[total]
+fn hex(byte: u8) -> Option<u32>
+    ensures { (digit : ℕ) → result ≡ Some digit → specs.IsHex byte digit }
+{
+    if byte >= b'0' && byte <= b'9' {
+        Some((byte - b'0') as u32)
+    } else if byte >= b'a' && byte <= b'f' {
+        Some((byte - b'a') as u32 + 10)
+    } else if byte >= b'A' && byte <= b'F' {
+        Some((byte - b'A') as u32 + 10)
+    } else {
+        None
+    }
+}
+
+/// Adds a character in UTF-8, as RFC 3629 defines it.
+#[total]
+fn push_utf8(to: &mut Vec<u8>, code: u32)
+    requires { code < 0x110000 }
+    ensures { to.new ≡ to.old ++ specs.utf8 code }
+{
+    if code < 0x80 {
+        to.push(code as u8);
+    } else if code < 0x800 {
+        to.push((0xc0 + code / 0x40) as u8);
+        to.push((0x80 + code % 0x40) as u8);
+    } else if code < 0x10000 {
+        to.push((0xe0 + code / 0x1000) as u8);
+        to.push((0x80 + code / 0x40 % 0x40) as u8);
+        to.push((0x80 + code % 0x40) as u8);
+    } else {
+        to.push((0xf0 + code / 0x40000) as u8);
+        to.push((0x80 + code / 0x1000 % 0x40) as u8);
+        to.push((0x80 + code / 0x40 % 0x40) as u8);
+        to.push((0x80 + code % 0x40) as u8);
+    }
+}
+
+/// What follows one digit or more.
+#[total]
+fn digits(text: &[u8]) -> Option<&[u8]>
+    ensures { (rest : _) → result ≡ Some rest → specs.LeavesOut specs.IsDigits text.now rest.now }
+{
+    let [first, start @ ..] = text else { return None };
+    if *first < b'0' || *first > b'9' {
+        return None;
+    }
+    let mut left = start;
+    'digits: while let [byte, rest @ ..] = left {
+        if *byte < b'0' || *byte > b'9' {
+            return Some(left);
+        }
+        left = rest;
+    }
+    Some(left)
+}
+
+/// What follows a number.
+#[total]
+fn number(text: &[u8]) -> Option<&[u8]>
+    ensures { (rest : _) → result ≡ Some rest → specs.LeavesOut specs.IsNumber text.now rest.now }
+{
+    let unsigned = match text {
+        [b'-', rest @ ..] => rest,
+        _ => text,
+    };
+    let whole = match unsigned {
+        [b'0', rest @ ..] => rest,
+        _ => digits(unsigned)?,
+    };
+    let fraction = match whole {
+        [b'.', rest @ ..] => digits(rest)?,
+        _ => whole,
+    };
+    match fraction {
+        [b'e' | b'E', rest @ ..] => match rest {
+            [b'+' | b'-', rest @ ..] => digits(rest),
+            _ => digits(rest),
+        },
+        _ => Some(fraction),
+    }
+}
+
+/// The part of `text` before `rest`, which has to be its end.
+#[total]
+fn before(text: &[u8], rest: &[u8]) -> Vec<u8>
+    requires { length rest.now ≤ length text.now }
+    ensures { result ≡ take (length text.now - length rest.now) text.now }
+{
+    let mut copy = Vec::new();
+    let end = text.len() - rest.len();
+    let mut i = 0;
+    while i < end {
+        copy.push(text[i]);
+        i += 1;
+    }
+    copy
+}

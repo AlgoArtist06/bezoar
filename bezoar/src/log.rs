@@ -24,7 +24,6 @@ impl Agent {
 pub struct Session {
     pub agent: Agent,
     pub id: String,
-    pub file: String,
     pub cwd: String,
     /// Lines that aren't JSON, as after a crash or a power cut.
     pub broken_lines: usize,
@@ -215,12 +214,11 @@ impl Logs {
         Logs { home: home.to_string(), sessions: Vec::new(), steps: Vec::new(), unreadable: Vec::new(), seen: HashSet::new() }
     }
 
-    fn begin(&mut self, agent: Agent, id: &str, file: &str, cwd: &str, time: &str) -> usize {
+    fn begin(&mut self, agent: Agent, id: &str, cwd: &str, time: &str) -> usize {
         let session = self.sessions.len();
         self.sessions.push(Session {
             agent,
             id: id.to_string(),
-            file: file.to_string(),
             cwd: cwd.to_string(),
             broken_lines: 0,
             summarized: false,
@@ -256,7 +254,7 @@ impl Logs {
             if line.trim().is_empty() {
                 continue;
             }
-            let Some(record) = json::parse(line) else {
+            let Some(record) = json::parse(line.as_bytes()) else {
                 broken += 1;
                 continue;
             };
@@ -265,7 +263,7 @@ impl Logs {
             match kind.as_str() {
                 "file-history-snapshot" => {
                     for (path, copy) in record.get("snapshot").get("trackedFileBackups").fields() {
-                        copies.insert(path.clone(), copy.get("backupFileName").str().to_string());
+                        copies.insert(String::from_utf8_lossy(path).into_owned(), copy.get("backupFileName").str().to_string());
                     }
                     continue;
                 }
@@ -284,7 +282,7 @@ impl Logs {
                     if cwd.is_empty() {
                         continue;
                     }
-                    let at = self.begin(Agent::Claude, &stem, file, &cwd, &time);
+                    let at = self.begin(Agent::Claude, &stem, &cwd, &time);
                     if let Some(name) = &subagent {
                         if let Some(start) = self.steps.last_mut() {
                             start.reads.push(format!("prompt of {name}"));
@@ -551,7 +549,7 @@ impl Logs {
             if line.trim().is_empty() {
                 continue;
             }
-            let Some(record) = json::parse(line) else {
+            let Some(record) = json::parse(line.as_bytes()) else {
                 broken += 1;
                 continue;
             };
@@ -561,7 +559,7 @@ impl Logs {
                 if session.is_none() {
                     cwd = payload.get("cwd").str().to_string();
                     let id = payload.get("id").str().to_string();
-                    let at = self.begin(Agent::Codex, &id, file, &cwd, &time);
+                    let at = self.begin(Agent::Codex, &id, &cwd, &time);
                     if payload.get("parent_thread_id").text().is_some() {
                         if let Some(start) = self.steps.last_mut() {
                             start.reads.push(format!("prompt of {id}"));
@@ -643,7 +641,7 @@ impl Logs {
     fn codex_call(&self, at: usize, time: &str, payload: &Json, cwd: &str) -> Step {
         let name = payload.get("name").text().unwrap_or("shell").to_string();
         let mut step = Step::new(at, time, Kind::Tool, &name);
-        let arguments = payload.get("arguments").text().and_then(json::parse).unwrap_or(Json::Null);
+        let arguments = payload.get("arguments").text().and_then(|text| json::parse(text.as_bytes())).unwrap_or(Json::Null);
         let folder = arguments.get("workdir").text().unwrap_or(cwd).to_string();
         if let Some(command) = arguments.get("cmd").text().or(arguments.get("command").text()) {
             self.run_command(&mut step, command, &folder);
@@ -707,7 +705,7 @@ impl Logs {
 
     fn codex_changes(&self, step: &mut Step, changes: &Json, cwd: &str) {
         for (path, change) in changes.fields() {
-            let path = paths::absolute(path, cwd, &self.home);
+            let path = paths::absolute(&String::from_utf8_lossy(path), cwd, &self.home);
             step.asked.push_str(&path);
             step.asked.push('\n');
             let content = change.get("content").str();

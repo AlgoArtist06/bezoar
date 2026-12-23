@@ -1,7 +1,7 @@
 //! From the logs to a graded list of what the source led to.
 
 use crate::command::Deed;
-use crate::log::{Kind, Logs};
+use crate::log::Logs;
 use crate::source::{How, Source};
 use bytes::Index;
 use plan::Grade;
