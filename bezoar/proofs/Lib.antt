@@ -1,0 +1,5 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+-- The program has no contracts of its own. This answers what it owes to the crates that it calls.
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
