@@ -1,0 +1,46 @@
+-- What it means that a bad source reached an event, for a list of events in the order in which they happened.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.trace.types use Cause, Event, Session, Source, Through
+from native.List use get_elem?, length
+from std.Bool use true
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from std.Logic use ◌↔◌, ¬◌
+
+-- `Holds list x` says that `x` is somewhere in `list`.
+abbrev pub Holds : List ℕ → ℕ → Type 0
+Holds list x = (at : ℕ) × (get_elem? list at ≡ some x)
+
+-- The source reached event `i` if that event took it in, or came later in the session of a reached event,
+-- or took in something that an earlier reached event had written.
+pub data Reached (events : List Event) : ℕ → Type 0 where
+  took_in : (i : ℕ) (it : Event) → get_elem? events i ≡ some it → it.direct ≡ true → Reached events i
+  later_in_session : (j i : ℕ) (from it : Event)
+      → Reached events j → j < i
+      → get_elem? events j ≡ some from → get_elem? events i ≡ some it
+      → from.session ≡ it.session
+      → Reached events i
+  passed_on : (j i r : ℕ) (from it : Event)
+      → Reached events j → j < i
+      → get_elem? events j ≡ some from → get_elem? events i ≡ some it
+      → Holds from.writes r → Holds it.reads r
+      → Reached events i
+
+-- The reason that the tool shows for an event is a true one.
+abbrev pub Explains : List Event → ℕ → Cause → Type 0
+Explains events i Source = (it : Event) × (get_elem? events i ≡ some it) × (it.direct ≡ true)
+Explains events i (Session j) =
+    (from : Event) × (it : Event) × (j < i) × Reached events j
+    × (get_elem? events j ≡ some from) × (get_elem? events i ≡ some it) × (from.session ≡ it.session)
+Explains events i (Through j r) =
+    (from : Event) × (it : Event) × (j < i) × Reached events j
+    × (get_elem? events j ≡ some from) × (get_elem? events i ≡ some it)
+    × Holds from.writes r × Holds it.reads r
+
+-- The answer has one entry for each event. It is a true reason, or nothing, and nothing only if the source never got there.
+pub record Answers (events : List Event) (causes : List (Option Cause)) : Type 0 where
+  pub one_each : length causes ≡ length events
+  pub is_true : (i : ℕ) (cause : Cause) → get_elem? causes i ≡ some (some cause) → Explains events i cause
+  pub misses_none : (i : ℕ) → get_elem? causes i ≡ some none → ¬ Reached events i

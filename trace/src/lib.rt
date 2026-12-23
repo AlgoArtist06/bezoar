@@ -1,0 +1,82 @@
+//! Follows a bad source through a list of events, in the order in which they happened.
+
+#![targets("x86_64-linux")]
+
+/// One step of an agent. A file, or anything else that carries text from one step to another, has a number.
+#[derive(Drop)]
+pub struct Event {
+    pub session: usize,
+    /// Whether the step took in the bad source itself.
+    pub direct: bool,
+    pub reads: Vec<usize>,
+    pub writes: Vec<usize>,
+}
+
+/// Why an event counts as reached.
+#[derive(Clone, Copy)]
+pub enum Cause {
+    /// It took in the source itself.
+    Source,
+    /// It came later in the session of this reached event.
+    Session(usize),
+    /// It took in a thing that this reached event had written: the event, then the thing.
+    Through(usize, usize),
+}
+
+/// The first number that both lists hold.
+#[total]
+fn common(one: &[usize], other: &[usize]) -> Option<usize>
+    ensures { specs.IsCommon one.now other.now result }
+{
+    let mut i = 0;
+    while i < one.len() {
+        let mut j = 0;
+        while j < other.len() {
+            if one[i] == other[j] {
+                return Some(one[i]);
+            }
+            j += 1;
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The first of `hits` from which the source could have come to event `i`.
+#[total]
+fn link(events: &[Event], hits: &[usize], i: usize) -> Option<Cause>
+    requires { (i < length events.now) × specs.AllBelow i hits.now }
+    ensures { specs.IsLink events.now hits.now i result }
+{
+    let mut k = 0;
+    while k < hits.len() {
+        let j = hits[k];
+        if events[j].session == events[i].session {
+            return Some(Cause::Session(j));
+        }
+        if let Some(r) = common(&events[j].writes, &events[i].reads) {
+            return Some(Cause::Through(j, r));
+        }
+        k += 1;
+    }
+    None
+}
+
+/// For each event, why the source reached it, or nothing if it didn't.
+#[total]
+pub fn explain(events: &[Event]) -> Vec<Option<Cause>>
+    ensures { specs.Answers events.now result }
+{
+    let mut causes = Vec::new();
+    let mut hits: Vec<usize> = Vec::new();
+    let mut i = 0;
+    while i < events.len() {
+        let cause = if events[i].direct { Some(Cause::Source) } else { link(events, &hits, i) };
+        if cause.is_some() {
+            hits.push(i);
+        }
+        causes.push(cause);
+        i += 1;
+    }
+    causes
+}

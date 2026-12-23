@@ -1,0 +1,27 @@
+-- Finding one text in another, and finding a fragment that two texts share. A text is the list of its bytes.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.List use drop, length, take
+from std.List use List, ◌++◌
+from std.Logic use ¬◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- `needle` stands in `text` at position `at`.
+abbrev pub StandsAt : (needle text : List ℕ) → ℕ → Type 0
+StandsAt needle text at = (at + length needle ≤ length text) × (take (length needle) (drop at text) ≡ needle)
+
+-- The first place, or nothing only if there is none.
+abbrev pub IsFirst : (needle text : List ℕ) → Option ℕ → Type 0
+IsFirst needle text none = (at : ℕ) → ¬ StandsAt needle text at
+IsFirst needle text (some at) = StandsAt needle text at × ((i : ℕ) → i < at → ¬ StandsAt needle text i)
+
+-- The `size` bytes at `i` of one text and at `j` of the other are the same.
+abbrev pub SharedAt : ℕ → (one other : List ℕ) → (i j : ℕ) → Type 0
+SharedAt size one other i j =
+    (i + size ≤ length one) × (j + size ≤ length other) × (take size (drop i one) ≡ take size (drop j other))
+
+-- Where both hold the same `size` bytes, or nothing only if they share no such fragment.
+abbrev pub IsShared : ℕ → (one other : List ℕ) → Option (ℕ × ℕ) → Type 0
+IsShared size one other none = (i j : ℕ) → ¬ SharedAt size one other i j
+IsShared size one other (some place) = SharedAt size one other place.0 place.1

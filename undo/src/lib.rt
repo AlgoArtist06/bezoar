@@ -1,0 +1,162 @@
+//! Takes recorded changes back out of a file that may have been edited since.
+
+#![targets("x86_64-linux")]
+
+use bytes::find_only;
+
+/// A text that a change put in the place of another.
+#[derive(Drop)]
+pub struct Hunk {
+    pub old: Vec<u8>,
+    pub new: Vec<u8>,
+}
+
+/// What a log says of a file at one time.
+#[derive(Drop)]
+pub enum Side {
+    Unknown,
+    Missing,
+    Holds(Vec<u8>),
+}
+
+#[derive(Drop)]
+pub struct Change {
+    /// Whether this change is to be taken back.
+    pub chosen: bool,
+    pub before: Side,
+    pub after: Side,
+    /// Ways to describe the same change by its hunks, the best one first.
+    pub ways: Vec<Vec<Hunk>>,
+}
+
+#[derive(Clone, Copy)]
+pub enum Outcome {
+    /// Not chosen, so its text stays.
+    Kept,
+    /// The file is again what it was before the change, byte for byte.
+    Restored,
+    /// Only the change's own text was taken out, and later edits stay.
+    TakenOut,
+    /// The change's text isn't there exactly once, so nothing was done.
+    Conflict,
+}
+
+/// Puts `old` in the place of `written`, if that stands in the file exactly once.
+#[total]
+pub fn take_out(old: &[u8], written: &[u8], file: &[u8]) -> Option<Vec<u8>>
+    ensures { specs.TakesOut old.now written.now file.now result }
+{
+    let at = match find_only(written, file) {
+        Some(at) => at,
+        None => return None,
+    };
+    let mut result = Vec::new();
+    push_piece(&mut result, file, 0, at);
+    push_piece(&mut result, old, 0, old.len());
+    push_piece(&mut result, file, at + written.len(), file.len());
+    Some(result)
+}
+
+/// Adds the bytes of `text` from `start` up to `end`.
+#[total]
+fn push_piece(to: &mut Vec<u8>, text: &[u8], start: usize, end: usize)
+    requires { (start ≤ end) × (end ≤ length text.now) }
+    ensures { to.new ≡ to.old ++ specs.piece start (end - start) text.now }
+{
+    let mut i = start;
+    while i < end {
+        to.push(text[i]);
+        i += 1;
+    }
+}
+
+/// Takes out every hunk, the last one first, or gives nothing if one can't be.
+#[total]
+pub fn take_out_all(hunks: &[Hunk], file: &[u8]) -> Option<Vec<u8>>
+    ensures { specs.TakesOutAll hunks.now file.now result }
+{
+    let mut now = Vec::new();
+    push_piece(&mut now, file, 0, file.len());
+    let mut i = hunks.len();
+    while i > 0 {
+        i -= 1;
+        now = match take_out(&hunks[i].old, &hunks[i].new, &now) {
+            Some(next) => next,
+            None => return None,
+        };
+    }
+    Some(now)
+}
+
+#[total]
+fn same(one: &[u8], other: &[u8]) -> bool
+    ensures { (result ≡ true) ↔ (one.now ≡ other.now) }
+{
+    one.len() == other.len() && bytes::stands_at(one, other, 0)
+}
+
+#[total]
+fn is_now(side: &Side, file: &Option<Vec<u8>>) -> bool
+    ensures { (result ≡ true) ↔ specs.IsNow side.now file.now }
+{
+    match side {
+        Side::Unknown => false,
+        Side::Missing => file.is_none(),
+        Side::Holds(text) => match file {
+            Some(now) => same(text, now),
+            None => false,
+        },
+    }
+}
+
+/// Takes one change back. `None` stands for a file that isn't there.
+#[total]
+pub fn take_back(change: &Change, file: Option<Vec<u8>>) -> (Option<Vec<u8>>, Outcome)
+    ensures { specs.TakesBack change.now file result.0 result.1 }
+{
+    if !change.chosen {
+        return (file, Outcome::Kept);
+    }
+    if is_now(&change.after, &file) {
+        match &change.before {
+            Side::Unknown => {}
+            Side::Missing => return (None, Outcome::Restored),
+            Side::Holds(text) => {
+                let mut whole = Vec::new();
+                push_piece(&mut whole, text, 0, text.len());
+                return (Some(whole), Outcome::Restored);
+            }
+        }
+    }
+    let now = match file {
+        Some(now) => now,
+        None => return (None, Outcome::Conflict),
+    };
+    let mut i = 0;
+    while i < change.ways.len() {
+        if !change.ways[i].is_empty() {
+            if let Some(next) = take_out_all(&change.ways[i], &now) {
+                return (Some(next), Outcome::TakenOut);
+            }
+        }
+        i += 1;
+    }
+    (Some(now), Outcome::Conflict)
+}
+
+/// Takes back the chosen changes of one file, the latest first. The outcomes come in that order too.
+#[total]
+pub fn take_back_all(changes: &[Change], file: Option<Vec<u8>>) -> (Option<Vec<u8>>, Vec<Outcome>)
+    ensures { specs.TakesBackAll changes.now file result.0 result.1 }
+{
+    let mut now = file;
+    let mut outcomes = Vec::new();
+    let mut i = changes.len();
+    while i > 0 {
+        i -= 1;
+        let (next, outcome) = take_back(&changes[i], now);
+        now = next;
+        outcomes.push(outcome);
+    }
+    (now, outcomes)
+}

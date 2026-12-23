@@ -1,0 +1,152 @@
+//! Finds one text in another, and a fragment that two texts share.
+
+#![targets("x86_64-linux")]
+
+/// Whether `needle` stands in `text` at `at`.
+#[total]
+pub fn stands_at(needle: &[u8], text: &[u8], at: usize) -> bool
+    ensures { (result ≡ true) ↔ specs.StandsAt needle.now text.now at }
+{
+    if needle.len() > text.len() || at > text.len() - needle.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < needle.len() {
+        if text[at + i] != needle[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The first place at `from` or later where `needle` stands in `text`.
+#[total]
+pub fn find_from(needle: &[u8], text: &[u8], from: usize) -> Option<usize>
+    ensures { specs.IsFirstFrom from needle.now text.now result }
+{
+    if needle.len() > text.len() {
+        return None;
+    }
+    let last = text.len() - needle.len();
+    let mut at = from;
+    while at <= last {
+        if stands_at(needle, text, at) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// The only place where `needle` stands in `text`, or nothing if there is none or more than one.
+#[total]
+pub fn find_only(needle: &[u8], text: &[u8]) -> Option<usize>
+    ensures { specs.IsOnly needle.now text.now result }
+{
+    let first = match find_from(needle, text, 0) {
+        Some(at) => at,
+        None => return None,
+    };
+    match find_from(needle, text, first + 1) {
+        Some(_) => None,
+        None => Some(first),
+    }
+}
+
+/// How many different bytes the `size` bytes at `at` hold, up to `enough`.
+#[total]
+fn is_telling(text: &[u8], at: usize, size: usize) -> bool
+    requires { at + size ≤ length text.now }
+    ensures { result ≡ specs.telling (specs.piece at size text.now) }
+{
+    let mut count = 0;
+    let mut i = size;
+    while i > 0 {
+        i -= 1;
+        let mut seen = false;
+        let mut j = i + 1;
+        while j < size {
+            if text[at + j] == text[at + i] {
+                seen = true;
+            }
+            j += 1;
+        }
+        if !seen {
+            count += 1;
+        }
+    }
+    count >= TELLING
+}
+
+/// A fragment counts as evidence only if it holds this many different bytes. A row of dashes doesn't.
+pub const TELLING: usize = 8;
+
+const BUCKETS: usize = 8192;
+
+#[total]
+fn bucket(text: &[u8], at: usize, size: usize) -> usize
+    requires { at + size ≤ length text.now }
+    ensures { result ≡ specs.bucket (specs.piece at size text.now) }
+{
+    let mut hash: u64 = 0;
+    let mut i = 0;
+    while i < size {
+        hash = (hash * 31 + text[at + i] as u64) % 1_000_003;
+        i += 1;
+    }
+    (hash % BUCKETS as u64) as usize
+}
+
+/// Where both texts hold the same telling fragment of `size` bytes: its place in `one` and in `other`.
+#[total]
+pub fn shared(one: &[u8], other: &[u8], size: usize) -> Option<(usize, usize)>
+    ensures { specs.IsShared size one.now other.now result }
+{
+    if size == 0 || size > one.len() || size > other.len() {
+        return None;
+    }
+    let mut buckets: Vec<Vec<usize>> = Vec::new();
+    let mut b = 0;
+    while b < BUCKETS {
+        buckets.push(Vec::new());
+        b += 1;
+    }
+    let mut j = 0;
+    while j <= other.len() - size {
+        let home = bucket(other, j, size);
+        buckets[home].push(j);
+        j += 1;
+    }
+    let mut i = 0;
+    while i <= one.len() - size {
+        if is_telling(one, i, size) {
+            let home = bucket(one, i, size);
+            let mut k = 0;
+            while k < buckets[home].len() {
+                let place = buckets[home][k];
+                if same_piece(one, i, other, place, size) {
+                    return Some((i, place));
+                }
+                k += 1;
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+#[total]
+fn same_piece(one: &[u8], i: usize, other: &[u8], j: usize, size: usize) -> bool
+    requires { (i + size ≤ length one.now) × (j + size ≤ length other.now) }
+    ensures { (result ≡ true) ↔ (specs.piece i size one.now ≡ specs.piece j size other.now) }
+{
+    let mut k = 0;
+    while k < size {
+        if one[i + k] != other[j + k] {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}

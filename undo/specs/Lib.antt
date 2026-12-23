@@ -1,0 +1,21 @@
+-- Taking a recorded change back out of a file that may have been edited since.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from native.List use length
+from std.List use List, ◌++◌
+from std.Logic use ¬◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+from Rattle.bytes.specs use StandsAt
+
+-- `written` stands in the file exactly once, between `front` and `back`.
+pub record Once (written file front back : List ℕ) : Type 0 where
+  pub parts : file ≡ front ++ (written ++ back)
+  pub only : (at : ℕ) → StandsAt written file at → at ≡ length front
+
+-- Taking a change out puts the old text where the written text was. Every other byte stays as it is.
+-- It refuses only if the written text isn't there exactly once.
+abbrev pub TakesOut : (old written before : List ℕ) → Option (List ℕ) → Type 0
+TakesOut old written file none = (front back : List ℕ) → ¬ Once written file front back
+TakesOut old written file (some after) =
+    (front back : List ℕ) × Once written file front back × (after ≡ front ++ (old ++ back))

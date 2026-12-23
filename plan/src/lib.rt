@@ -1,0 +1,81 @@
+//! Grades what the trace found, and settles what happens to each item.
+
+#![targets("x86_64-linux")]
+
+use bytes::shared;
+use trace::Cause;
+
+/// How strong the evidence is that the source is behind an item.
+#[derive(Clone, Copy)]
+pub enum Grade {
+    /// It holds a fragment of the source's own text.
+    Copied,
+    /// The source came first, and nothing more is known.
+    Afterwards,
+    /// The source never got there.
+    Unrelated,
+}
+
+/// A copied fragment has at least this many bytes.
+pub const FRAGMENT: usize = 24;
+
+#[total]
+pub fn judge(cause: Option<Cause>, text: &[u8], source: &[u8]) -> (Grade, Option<(usize, usize)>)
+    ensures { specs.IsJudged cause text.now source.now result.0 result.1 }
+{
+    if cause.is_none() {
+        return (Grade::Unrelated, None);
+    }
+    match shared(text, source, FRAGMENT) {
+        Some(place) => (Grade::Copied, Some(place)),
+        None => (Grade::Afterwards, None),
+    }
+}
+
+/// What is known of one item when the plan is made.
+#[derive(Clone, Copy)]
+pub struct Item {
+    pub grade: Grade,
+    /// Whether the user, or the default, picked it.
+    pub chosen: bool,
+    /// Whether the undo found a way to take it back.
+    pub undoable: bool,
+}
+
+/// The two lists of the plan. Each holds positions in the list of items.
+#[derive(Drop)]
+pub struct Plan {
+    pub undo: Vec<usize>,
+    pub report: Vec<usize>,
+}
+
+#[total]
+fn is_reached(grade: Grade) -> bool
+    ensures { (result ≡ true) ↔ (grade ≢ types.Unrelated) }
+{
+    match grade {
+        Grade::Unrelated => false,
+        _ => true,
+    }
+}
+
+/// Every reached item goes into just one of the lists, and nothing else goes into either.
+#[total]
+pub fn settle(items: &[Item]) -> Plan
+    ensures { specs.IsSettled items.now result }
+{
+    let mut undo = Vec::new();
+    let mut report = Vec::new();
+    let mut i = 0;
+    while i < items.len() {
+        if is_reached(items[i].grade) {
+            if items[i].chosen && items[i].undoable {
+                undo.push(i);
+            } else {
+                report.push(i);
+            }
+        }
+        i += 1;
+    }
+    Plan { undo, report }
+}

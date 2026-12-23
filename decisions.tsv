@@ -1,0 +1,8 @@
+ts	phase	decision	why	evidence	result
+2026-12-23T18:41:35Z	start	took over from the Mac session; work inline without subagents	Ashutosh asked for that, and it outranks the playbook	HANDOFF.md	nothing built yet
+2026-12-23T18:41:35Z	frame	done = 7 features work on the real binary in end-to-end runs, the Rattle build passes with proofs on, and the report separates proved, tested and trusted	matches the handoff's reading of his request	HANDOFF.md, Done means	open
+2026-12-23T18:41:35Z	toolchain	build the compiler with a resumable driver instead of bootstrap.sh	bootstrap.sh deletes finished stages on restart, and this machine lost power today	toolchain/build-rattle.sh	running
+2026-12-23T18:41:35Z	toolchain	cap the build at 11 GiB with 5 small jobs that retry with more memory	14 GiB machine shared with another agent; the scripts already retry failed jobs with double memory	toolchain/start-build.sh	open
+2026-12-23T18:43:52Z	research	found RicoKomenda/detaint, which overlaps features 1, 3, 4, 6 and 7 but only records after its hooks are installed	the research missed it because it was published on 2026-12-22; past sessions and proofs are what sets this product apart	https://github.com/RicoKomenda/detaint	tell Ashutosh in the report
+2026-12-23T18:46:21Z	design	decisions in plain Rattle with contracts; log reading, screen output and file access in Rattle's Rust dialect (.rs)	the dialect is proved memory safe without contracts, and the same files build with cargo, so the product can be tested before the compiler is ready	rattle/tests/dialect/README.md	writing
+2026-12-23T18:46:21Z	design	name the product bezoar	detaint, unpoison and recall are taken by similar tools	gh search, 2026-12-24	ok
