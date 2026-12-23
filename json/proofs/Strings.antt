@@ -64,3 +64,13 @@ body_anywhere after other _ _ (escape_then code escape meaning text is body) =
   escape_then code escape meaning text
     (escape_anywhere (text ++ after) (text ++ other) code escape (starts_low after other meaning text body) is)
     (body_anywhere after other meaning text body)
+
+pub short_small : (letter code : ℕ) → IsShort letter code → code < 1114112
+short_small _ _ quote = omega
+short_small _ _ backslash = omega
+short_small _ _ slash = omega
+short_small _ _ backspace = omega
+short_small _ _ form_feed = omega
+short_small _ _ line_feed = omega
+short_small _ _ carriage_return = omega
+short_small _ _ tab = omega

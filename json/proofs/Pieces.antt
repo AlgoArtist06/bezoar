@@ -1,12 +1,14 @@
 -- How the parts of a number, an escape and a value fit together.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.json.specs.Texts use
     IsBody, IsDigits, IsEscape, IsExponent, IsFraction, IsHex4, IsNumber, IsShort, IsSign, IsSpace, IsString, IsUnicode,
     IsWhole, LeavesOut, StartsLow, more_digits, no_zero, one_digit, short, unicode
 from Rattle.json.specs.Values use IsElement, IsName, IsValue, element, is_text, named
 from Rattle.json.types use Json, Text
+from native.Bool use eqb
 from native.List use length, length-append, take
+from std.Bool use Bool, true
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -64,3 +66,13 @@ short_is text rest letter code is means = ([ letter ], short letter means, is)
 pub unicode_is : (text digits rest : List ℕ) (code : ℕ) → text ≡ 117 ∷ digits → LeavesOut (IsUnicode rest code) digits rest
     → LeavesOut (IsEscape rest code) text rest
 unicode_is text digits rest code is (used, means, all) = (117 ∷ used, unicode used means, is ∙ ap (λ it. 117 ∷ it) all)
+
+-- The bytes before `rest` are the ones that were used.
+pub copy_is_used : (text used rest copy : List ℕ) → text ≡ used ++ rest → copy ≡ take (length text - length rest) text → used ≡ copy
+copy_is_used text used rest copy all is =
+  let count : length text - length rest ≡ length used = omega (used_length text used rest all) in
+  sym (is ∙ ap (λ n. take n text) count ∙ used_is text used rest all)
+
+pub nothing_left : (rest : List ℕ) (empty : Bool) → empty ≡ eqb (length rest) 0 → empty ≡ true → rest ≡ []
+nothing_left [] empty is yes_empty = refl
+nothing_left (x ∷ rest) empty is yes_empty = absurd (grind only (is, yes_empty))

@@ -1,0 +1,91 @@
+-- Small facts about what a function gives back, a text's first byte, and digits in base 16.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.json.specs.Texts use IsHex, IsHex4, StartsHex4, StartsLow, digit, hex4, large, small
+from native.List use drop, length
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  inside : A → Option A → A
+  inside other none = other
+  inside _ (some x) = x
+
+  -- What holds of the value that a function gives back holds of whatever that value is called.
+  pub given : (Is : A → Type 0) (it : A) → Is it → (x : A) → some it ≡ some x → Is x
+  given Is it holds x same = subst Is (go it x same) holds
+    where
+      go : (it x : A) → some it ≡ some x → it ≡ x
+      go it x same = cc
+
+mod _ {A B : Type 0} where
+  pub given_both : (Is : A → B → Type 0) (a : A) (b : B) → Is a b → (x : A) (y : B)
+      → ◌≡◌ {A = Option (A × B)} (some (a, b)) (some (x, y)) → Is x y
+  given_both Is a b holds x y same = subst (λ (p : A × B). Is p.0 p.1) (go (a, b) (x, y) same) holds
+    where
+      go : (p q : A × B) → some p ≡ some q → p ≡ q
+      go p q same = cc
+
+pub cut : (text rest : List ℕ) (x k : ℕ) → text ≡ x ∷ drop 1 text → x ≡ k → drop 1 text ≡ rest → text ≡ k ∷ rest
+cut text rest x k starts is more = starts ∙ λ i. is i ∷ more i
+
+pub cut_two : (text rest : List ℕ) (x y j k : ℕ) → text ≡ x ∷ drop 1 text → drop 1 text ≡ y ∷ drop 2 text → x ≡ j → y ≡ k → drop 2 text ≡ rest
+    → text ≡ j ∷ k ∷ rest
+cut_two text rest x y j k one two is_j is_k more = one ∙ λ i. is_j i ∷ (two ∙ λ n. is_k n ∷ more n) i
+
+pub other_first : (text : List ℕ) (k : ℕ) → (length text < 1) ⊎ ((x : ℕ) × (text ≡ x ∷ drop 1 text) × (¬ (x ≡ k)))
+    → (tail : List ℕ) → ¬ (text ≡ k ∷ tail)
+other_first text k (inl short) tail is = absurd (omega (short, ap length is))
+other_first text k (inr (x, starts, other)) tail is = other (ap head (sym starts ∙ is))
+  where
+    head : List ℕ → ℕ
+    head = elim [ [] ↦ 0 | x ∷ _ ↦ x ]
+
+-- A byte is a digit in at most one way.
+pub one_digit_each : (byte m n : ℕ) → IsHex byte m → IsHex byte n → m ≡ n
+one_digit_each byte _ _ (digit m below a) (digit n under b) = omega
+one_digit_each byte _ _ (digit m below a) (small n under b) = omega
+one_digit_each byte _ _ (digit m below a) (large n under b) = omega
+one_digit_each byte _ _ (small m below a) (digit n under b) = omega
+one_digit_each byte _ _ (small m below a) (small n under b) = omega
+one_digit_each byte _ _ (small m below a) (large n under b) = omega
+one_digit_each byte _ _ (large m below a) (digit n under b) = omega
+one_digit_each byte _ _ (large m below a) (small n under b) = omega
+one_digit_each byte _ _ (large m below a) (large n under b) = omega
+
+pub hex_of : (byte k : ℕ) → ((48 ≤ byte) × (byte ≤ 57) × (k ≡ byte - 48))
+    ⊎ (((97 ≤ byte) × (byte ≤ 102) × (k ≡ (byte - 97) + 10)) ⊎ ((65 ≤ byte) × (byte ≤ 70) × (k ≡ (byte - 65) + 10)))
+    → (k < 16) × IsHex byte k
+hex_of byte k (inl (low, high, is)) = (omega, digit k omega omega)
+hex_of byte k (inr (inl (low, high, is))) =
+  (omega, coe 1 0 (i. IsHex byte (same i)) (small (byte - 97) omega omega))
+  where
+    same : k ≡ 10 + (byte - 97)
+    same = omega
+hex_of byte k (inr (inr (low, high, is))) =
+  (omega, coe 1 0 (i. IsHex byte (same i)) (large (byte - 65) omega omega))
+  where
+    same : k ≡ 10 + (byte - 65)
+    same = omega
+
+pub one_code : (m n : ℕ) (one two x y : List ℕ) → IsHex4 m one → IsHex4 n two → one ++ x ≡ two ++ y → m ≡ n
+one_code m n _ _ x y (hex4 a b c d w1 x1 y1 z1 aw bx cy dz is) (hex4 e f g h w2 x2 y2 z2 ew fx gy hz is2) same =
+  let one : a ≡ e = grind only same in
+  let two : b ≡ f = grind only same in
+  let three : c ≡ g = grind only same in
+  let four : d ≡ h = grind only same in
+  let p = one_digit_each a w1 w2 aw (coe 1 0 (i. IsHex (one i) w2) ew) in
+  let q = one_digit_each b x1 x2 bx (coe 1 0 (i. IsHex (two i) x2) fx) in
+  let r = one_digit_each c y1 y2 cy (coe 1 0 (i. IsHex (three i) y2) gy) in
+  let s = one_digit_each d z1 z2 dz (coe 1 0 (i. IsHex (four i) z2) hz) in
+  is ∙ (λ i. p i * 4096 + q i * 256 + r i * 16 + s i) ∙ sym is2
+
+-- The four digits read are no low half, so none follows.
+pub not_low : (text digits rest used : List ℕ) (code : ℕ) → text ≡ 92 ∷ 117 ∷ digits → IsHex4 code used → digits ≡ used ++ rest
+    → (code < 56320) ⊎ (57344 ≤ code) → ¬ StartsLow text
+not_low text digits rest used code is is_code all outside (low, four, more, is_low_text, is_low, from, to) =
+  let same : digits ≡ four ++ more = grind only (is, is_low_text) in
+  let one : code ≡ low = one_code code low used four rest more is_code is_low (sym all ∙ same) in
+  elim outside [ inl under ↦ absurd omega | inr over ↦ absurd omega ]
