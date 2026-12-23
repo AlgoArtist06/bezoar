@@ -101,6 +101,57 @@ bezoar takes the chosen changes back one by one, from the latest to the first.
 bezoar writes each new version beside the old one, syncs it to the disk, and renames it into place.
 It never follows a link, and it stops at a file that changed while it was working.
 
+## What is proved, tested and trusted
+
+Rattle's compiler accepts a proved program only if its proof checker, AnTT, accepts a proof of every contract.
+No crate here is marked as unproved, and none adds an axiom.
+To learn what a contract promises, read the contract in `src/` and the definitions in `specs/`.
+You don't need to read `proofs/`.
+
+### Proved of the compiled code
+
+| Code | What holds for every input | Definition |
+|---|---|---|
+| `bytes::find_from`, `find_name`, `find_only` | They return the first place, the first place that isn't part of a longer name, or the only place. They return nothing only if there is no such place. | `IsFirstFrom`, `IsFirstNameFrom`, `IsOnly` in [bytes/specs](bytes/specs/Lib.antt) |
+| `bytes::Index::shared` | If the text and the source share a fragment that counts as evidence, it returns one. | `IsShared` in [bytes/specs](bytes/specs/Lib.antt) |
+| `json::parse` | A value that it returns is what the grammar of [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) gives that text, with escapes and surrogate pairs decoded to UTF-8. | `IsJson` in [json/specs](json/specs/Values.antt) |
+| `trace::explain` | An event gets a reason exactly if the source reached it, and the reason is true. | `Answers`, `Reached` in [trace/specs](trace/specs/Lib.antt) |
+| `plan::judge` | "Copied" comes with a place where both texts hold the same fragment. "Afterwards" means that there is none, or that the text is shorter than 12 bytes. | `IsJudged` in [plan/specs](plan/specs/Lib.antt) |
+| `plan::settle` | Every reached item is in exactly one of two lists, undone or reported. Nothing else is in either. | `IsSettled` in [plan/specs](plan/specs/Lib.antt) |
+| `undo::take_back_all` | Each chosen change ends in one of three ways: the earlier bytes are back, only its own text is out, or nothing changed and it is a conflict. A change that you didn't choose never touches the file. | `TakesBackAll` in [undo/specs](undo/specs/Lib.antt) |
+| `undo::next_step` | A restore writes only over a file that is as the undo left it. | `IsStep` in [undo/specs](undo/specs/Lib.antt) |
+| the whole program | It has no undefined behavior, for any input. | none, since this holds for every proved Rattle program |
+
+These functions, except the JSON reader, are also proved to end and never to panic.
+The JSON reader is proved never to panic.
+
+More theorems follow from the definitions, and AnTT checks them too.
+Two of them say why the undo is safe.
+
+- `gives_back_the_original`: if the log holds each version of a file and nobody else edited it, then undoing all of its changes gives the original file, byte for byte.
+- `later_edits_stay`: whatever others wrote before and after the change's text stays, byte for byte.
+
+### Only tested
+
+- Finding the log files, and turning their records into steps. This part has no contract, so a wrong idea of the log format would go unnoticed by the proofs.
+- Reading shell commands, and the list of what each command may have done.
+- The order of file operations: every backup is on the disk before the first change.
+- What the screen shows.
+
+The tests run the real program on made-up sessions of both agents: `tests/test_bezoar.py` has 34 of them.
+`tests/payloads.py` runs it on the 633 poisoned-repository payloads of [CIPR](https://github.com/StarConnor/CIPR).
+`tests/fuzz.py` breaks the logs at random and checks that nothing crashes and no file changes without `--yes`.
+`dev/oracle` compares the JSON reader with one that was written apart from it.
+
+### Trusted
+
+- Rattle's front end, which turns the source into the form that the proofs are about. Its authors know of programs that it compiles wrongly. For that reason, the tests above also run on a build by the ordinary Rust compiler, and both builds print the same.
+- AnTT, the definitions that Rattle's contracts are stated with, its model of x86-64 and Linux, and its build rules. [Rattle's threat model](https://github.com/anthropics/rattle/blob/main/rattle/docs/THREAT_MODEL.md) has the full list.
+- That Linux writes to the disk what the program asks for. The contracts say nothing about the disk.
+- A proof doesn't rule out running out of stack or memory. The program stops then.
+
+Rattle is an unaudited research preview, so read "proved" with that in mind.
+
 ## Know the limits
 
 - **Deleted logs.** Claude Code deletes a log after 30 days unless you change `cleanupPeriodDays`. "No session took this in" means that no saved log shows it.
@@ -109,7 +160,7 @@ It never follows a link, and it stops at a file that changed while it was workin
 - **What left your machine.** Pushes, uploads, emails, published packages and exposed keys can't be taken back. bezoar lists each one with a next step.
 - **Commits.** bezoar restores files and doesn't run Git. After an undo it prints the commands that save the clean files on a new branch.
 - **A hostile user account.** Someone who controls your account can forge the logs or change this program.
-- **Platform.** The program runs on x86-64 Linux with AVX2, which is the only target that Rattle has.
+- **Platform.** The proved program runs on x86-64 Linux with AVX2, which is the only target that Rattle has.
 
 ## Compare it with other tools
 
@@ -125,3 +176,49 @@ Three findings from papers shaped the design.
 Undoing only the logged calls left harm after 44 to 51% of the successful attacks that planned for cleanup ([arXiv 2612.31782](https://arxiv.org/abs/2612.31782)), so `bezoar check` reads the real files too.
 In scripted benchmarks, two systems that restore checkpoints threw away 54% and 57% of the unrelated work ([arXiv 2612.19986](https://arxiv.org/abs/2612.19986)), so bezoar undoes single changes.
 A summary of a session can hide where a text came from ([arXiv 2610.29869](https://arxiv.org/abs/2610.29869)), so bezoar keeps a summarized session as reached, and says so.
+
+## Build it
+
+You need x86-64 Linux with AVX2, [Bazelisk](https://github.com/bazelbuild/bazelisk) as `bazel`, rustup, and about 15 GB of disk.
+Rattle has no prebuilt compiler, so you build that first.
+
+1. Clone Rattle beside this folder, at the commit that these proofs were checked with.
+
+   ```console
+   git clone https://github.com/anthropics/rattle ../rattle
+   git -C ../rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
+   ```
+
+2. Build its compiler.
+   The Rattle guide asks for 32 GiB of memory and four to six hours.
+   With `dev/build-rattle.sh` it took 2 hours and 23 minutes on 20 threads and 15 GiB of memory.
+   That script runs the same steps with fewer jobs at once, and goes on after an interruption.
+
+   ```console
+   dev/build-rattle.sh
+   ```
+
+3. Build bezoar.
+   This checks every proof, those of Rattle's library too, and fails if one doesn't hold.
+
+   ```console
+   bazel build //bezoar
+   ```
+
+   The program is `bazel-bin/bezoar/bezoar`.
+
+## Work on it
+
+| Folder | Contents |
+|---|---|
+| `bytes`, `json`, `trace`, `plan`, `undo` | The proved crates. Each has its code in `src/`, its definitions in `specs/` and its proofs in `proofs/`. |
+| `bezoar` | The program: log readers, shell-command reader, screen, and files. It is written in Rattle's Rust dialect, so ordinary Rust tools read it too. |
+| `tests` | End-to-end tests, the payload test and the fuzzer |
+| `dev` | Scripts for fast checks |
+
+- `dev/check.sh` checks the definitions and lemmas with AnTT alone, in seconds.
+- `dev/prove.sh CRATE` checks one crate's proofs and prints the goals that are open, in about 5 seconds.
+- `dev/plant.py` plants 25 bugs, one at a time, and checks that the prover refuses each. Run it after you change a contract, because a contract that is too weak still proves.
+- `python3 dev/strip.py && cargo test` builds the same code with the ordinary Rust compiler. That build has no proofs, so use it only for development.
+- `tests/test_bezoar.py bazel-bin/bezoar/bezoar` runs the end-to-end tests on the proved program.
+- `decisions.tsv` records what was decided, why, and on what evidence.
