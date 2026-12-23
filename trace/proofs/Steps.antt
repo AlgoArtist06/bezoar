@@ -1,0 +1,87 @@
+-- One turn of each loop of the trace.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.trace.specs use AllBelow, Explains, Holds, IsCommon, IsLink, Leads, Reached
+from Rattle.trace.types use Cause, Event, Session, Source, Through
+from Rattle.trace.crate.proofs.Reach use SoFar, adds_hit, adds_miss, below_length, not_leading, not_reached
+from native.List use get_elem?, length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+last_one : (k i : ℕ) → k < suc i → (k < i) ⊎ (k ≡ i)
+last_one k i below = omega
+
+-- `common`: no name of `writes` stands in the first `i` places of `reads`.
+abbrev pub NoneShared : (writes reads : List (List ℕ)) → ℕ → Type 0
+NoneShared writes reads i = (k : ℕ) (name : List ℕ) → k < i → get_elem? reads k ≡ some name → ¬ Holds writes name
+
+pub shares_no_more : (writes reads : List (List ℕ)) (i j : ℕ) → NoneShared writes reads i → length writes ≤ j
+    → ((k : ℕ) (name : List ℕ) → k < j → get_elem? reads i ≡ some name → ¬ (get_elem? writes k ≡ some name))
+    → NoneShared writes reads (suc i)
+shares_no_more writes reads i j known all here k name below at_k (at, held) = elim (last_one k i below) [
+    inl before ↦ known k name before at_k (at, held)
+  | inr same ↦ here at name (omega (below_length writes at name held, all)) (ap (get_elem? reads) (sym same) ∙ at_k) held
+  ]
+
+pub shares_none : (writes reads : List (List ℕ)) (i : ℕ) → NoneShared writes reads i → length reads ≤ i → IsCommon writes reads none
+shares_none writes reads i known all name held (k, at_k) = known k name (omega (below_length reads k name at_k, all)) at_k held
+
+-- `link`: none of the first `k` hits leads to event `i`.
+abbrev pub NoneLeads : (events : List Event) (hits : List ℕ) (i k : ℕ) → Type 0
+NoneLeads events hits i k = (n j : ℕ) → n < k → get_elem? hits n ≡ some j → ¬ Leads events j i
+
+pub leads_no_more : (events : List Event) (hits : List ℕ) (i k j : ℕ) (from it : Event) → NoneLeads events hits i k
+    → get_elem? hits k ≡ some j → get_elem? events j ≡ some from → get_elem? events i ≡ some it
+    → ¬ (from.session ≡ it.session) → IsCommon from.writes it.reads none → NoneLeads events hits i (suc k)
+leads_no_more events hits i k j from it known at_k at_j at_i other nothing n m below at_n leads = elim (last_one n k below) [
+    inl before ↦ known n m before at_n leads
+  | inr same ↦
+      let one : j ≡ m = (let both : some j ≡ some m = sym at_k ∙ ap (get_elem? hits) (sym same) ∙ at_n in cc) in
+      not_leading events j i from it at_j at_i other nothing (subst (λ x. Leads events x i) (sym one) leads)
+  ]
+
+pub none_leads : (events : List Event) (hits : List ℕ) (i k : ℕ) → NoneLeads events hits i k → length hits ≤ k
+    → IsLink events hits i none
+none_leads events hits i k known all j (at, held) = known at j (omega (below_length hits at j held, all)) held
+
+pub by_same_session : (events : List Event) (hits : List ℕ) (i k j : ℕ) (from it : Event) → AllBelow i hits
+    → get_elem? hits k ≡ some j → get_elem? events j ≡ some from → get_elem? events i ≡ some it
+    → from.session ≡ it.session → IsLink events hits i (some (Session j))
+by_same_session events hits i k j from it below at_k at_j at_i same reached =
+  (from, it, below j (k, at_k), reached j (k, at_k), at_j, at_i, same)
+
+pub by_name_read : (events : List Event) (hits : List ℕ) (i k j r : ℕ) (from it : Event) → AllBelow i hits
+    → get_elem? hits k ≡ some j → get_elem? events j ≡ some from → get_elem? events i ≡ some it
+    → IsCommon from.writes it.reads (some r) → IsLink events hits i (some (Through j r))
+by_name_read events hits i k j r from it below at_k at_j at_i (name, wrote, read) reached =
+  (from, it, name, below j (k, at_k), reached j (k, at_k), at_j, at_i, wrote, read)
+
+-- `explain`: what the cause of event `i` has to be.
+abbrev pub Settles : (events : List Event) → ℕ → Option Cause → Type 0
+Settles events i none = ¬ Reached events i
+Settles events i (some cause) = Explains events i cause
+
+pub settles_direct : (events : List Event) (i : ℕ) (it : Event) → get_elem? events i ≡ some it → it.direct ≡ true
+    → Settles events i (some Source)
+settles_direct events i it at direct = (it, at, direct)
+
+pub settles_linked : (events : List Event) (i : ℕ) (causes : List (Option Cause)) (hits : List ℕ) (it : Event) (cause : Option Cause)
+    → SoFar events i causes hits → get_elem? events i ≡ some it → it.direct ≡ false → IsLink events hits i cause
+    → Settles events i cause
+settles_linked events i causes hits it none known at not_direct none_leads =
+  not_reached events i it at not_direct λ j below reached. none_leads j (known.reached_hits j below reached)
+settles_linked events i causes hits it (some cause) known at _ is_true = is_true λ j held. (known.hits_reached j held).1
+
+pub adds_cause : (events : List Event) (i : ℕ) (causes : List (Option Cause)) (hits more : List ℕ) (cause : Option Cause) (found : Bool)
+    → SoFar events i causes hits → Settles events i cause → found ≡ (elim cause [ some _ ↦ true | none ↦ false ])
+    → ((found ≡ true) × (more ≡ hits ++ [ i ])) ⊎ ((found ≡ false) × (more ≡ hits))
+    → SoFar events (suc i) (causes ++ [ cause ]) more
+adds_cause events i causes hits more none found known settled is (inl (yes_found, _)) = absurd (let clash : true ≡ false = sym yes_found ∙ is in cc)
+adds_cause events i causes hits more none found known settled is (inr (_, same)) =
+  subst (SoFar events (suc i) (causes ++ [ none ])) (sym same) (adds_miss events i causes hits known settled)
+adds_cause events i causes hits more (some cause) found known settled is (inl (_, longer)) =
+  subst (SoFar events (suc i) (causes ++ [ some cause ])) (sym longer) (adds_hit events i causes hits cause known settled)
+adds_cause events i causes hits more (some cause) found known settled is (inr (not_found, _)) = absurd (let clash : false ≡ true = sym not_found ∙ is in cc)

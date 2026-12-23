@@ -2,7 +2,85 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Reach
+pub mod Steps
 
+from Prim.Native.Nat use suc, ℕ, ◌<◌
 from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.trace.crate.needs use
+    common-loop-i-preserved-goal, common-returns-goal, explain-loop-i-preserved-goal, link-in_bounds-events-goal, link-loop-k-preserved-goal,
+    link-returns-goal, link-returns-in-Some-goal, link-returns-then-session-session-goal
+from Rattle.trace.specs use IsCommon, IsLink
+from std.List use ◌++◌, ◌∷◌, []
+from Reach use SoFar
+from Steps use
+    NoneLeads, NoneShared, Settles, adds_cause, settles_direct, settles_linked, by_name_read, by_same_session, leads_no_more, none_leads, shares_no_more, shares_none
+from native.List use length
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (with_elements)
+
+pub common-loop-i-preserved {𝓁} : common-loop-i-preserved-goal {𝓁}
+common-loop-i-preserved known =
+  let next : known.i.result ≡ suc known.loop-i.i = omega only known.i.is in
+  (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
+    subst (NoneShared known.args.writes.now known.args.reads.now) (sym next)
+      (shares_no_more known.args.writes.now known.args.reads.now known.loop-i.i known.loop-j.j known.loop-i.invariant.1
+        (omega only (known.len-2.ensures.value, known.loop-j-test.is)) known.loop-j.invariant.1))
+
+pub common-returns {𝓁} : common-returns-goal {𝓁}
+common-returns known = shares_none known.args.writes.now known.args.reads.now known.loop-i.i known.loop-i.invariant.1
+  (omega only (known.len.ensures.value, known.loop-i-test.is))
+
+pub link-in_bounds-events {𝓁} : link-in_bounds-events-goal {𝓁}
+link-in_bounds-events known = omega only (known.requires.0, known.requires.1 known.element-hits.value (known.loop-k.k, known.element-hits.is))
+
+pub link-returns-then-session-session {𝓁} : link-returns-then-session-session-goal {𝓁}
+link-returns-then-session-session known =
+  by_same_session known.args.events.now known.args.hits.now known.args.i known.loop-k.k known.element-hits.value
+    known.element-events.value known.element-events-2.value known.requires.1 known.element-hits.is known.element-events.is
+    known.element-events-2.is known.if-session-session.is
+
+pub link-returns-in-Some {𝓁} : link-returns-in-Some-goal {𝓁}
+link-returns-in-Some known =
+  by_name_read known.args.events.now known.args.hits.now known.args.i known.loop-k.k known.element-hits.value known.in-Some.field-0
+    known.element-events.value known.element-events-2.value known.requires.1 known.element-hits.is known.element-events.is
+    known.element-events-2.is
+    (coe 0 1 (k. IsCommon (known.deref.ensures.value k) (known.deref-2.ensures.value k) (known.in-Some.is k)) known.common.ensures.value)
+
+pub link-loop-k-preserved {𝓁} : link-loop-k-preserved-goal {𝓁}
+link-loop-k-preserved known =
+  let next : known.k.result ≡ suc known.loop-k.k = omega only known.k.is in
+  (omega only (known.k.is, known.len.ensures.value, known.loop-k-test.is),
+    subst (NoneLeads known.args.events.now known.args.hits.now known.args.i) (sym next)
+      (leads_no_more known.args.events.now known.args.hits.now known.args.i known.loop-k.k known.element-hits.value
+        known.element-events.value known.element-events-2.value known.loop-k.invariant.1 known.element-hits.is known.element-events.is
+        known.element-events-2.is known.if-session-session.is
+        (coe 0 1 (k. IsCommon (known.deref.ensures.value k) (known.deref-2.ensures.value k) (known.in-None.is k)) known.common.ensures.value)))
+
+pub link-returns {𝓁} : link-returns-goal {𝓁}
+link-returns known = none_leads known.args.events.now known.args.hits.now known.args.i known.loop-k.k known.loop-k.invariant.1
+  (omega only (known.len.ensures.value, known.loop-k-test.is))
+
+pub explain-loop-i-preserved {𝓁} : explain-loop-i-preserved-goal {𝓁}
+explain-loop-i-preserved known =
+  let now = known.loop-i in
+  let next : known.i.result ≡ suc now.i = omega only known.i.is in
+  let settled : Settles known.args.events.now now.i known.if-direct.cause =
+    elim known.if-direct.branch [
+        inl way ↦ subst (Settles known.args.events.now now.i) (sym way.cause-is)
+          (settles_direct known.args.events.now now.i known.element-events.value known.element-events.is way.if-direct.is)
+      | inr way ↦ subst (Settles known.args.events.now now.i) (sym way.cause-is)
+          (settles_linked known.args.events.now now.i now.causes now.hits known.element-events.value way.link-cause.result now.invariant.1
+            known.element-events.is way.if-direct.is
+            (subst (λ hits. IsLink known.args.events.now hits now.i way.link-cause.result) way.deref.ensures.value way.link-cause.ensures.value))
+      ] in
+  let whole = adds_cause known.args.events.now now.i now.causes now.hits known.if-is_some.hits known.if-direct.cause known.is_some.result
+    now.invariant.1 settled known.is_some.ensures.value
+    (elim known.if-is_some.branch [
+        inl way ↦ inl (way.if-is_some.is, way.hits-is ∙ way.push.ensures.value)
+      | inr way ↦ inr (way.if-is_some.is, way.hits-is)
+      ]) in
+  (omega only (known.i.is, known.len.ensures.value, known.loop-i-test.is),
+    coe 1 0 (k. SoFar known.args.events.now (next k) (known.push-2.ensures.value k) known.if-is_some.hits) whole)
