@@ -169,7 +169,7 @@ fn name(text: &[u8]) -> Option<(Vec<u8>, &[u8])>
 /// What a string means, after its first quote.
 #[total]
 fn string(text: &[u8]) -> Option<(Vec<u8>, &[u8])>
-    ensures { (meaning : _) (rest : _) → result ≡ Some (meaning, rest) → specs.LeavesOut (specs.IsString meaning) text.now rest.now }
+    ensures { (meaning : _) (rest : _) → result ≡ Some (meaning, rest) → specs.LeavesOut (specs.IsBody rest.now meaning) text.now rest.now }
 {
     let mut meaning = Vec::new();
     let mut left = text;

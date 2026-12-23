@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.bytes.specs use piece
+from Rattle.undo.crate.given use push_piece-given, take_back-given, take_back_all-given, take_out_all-given
+from Rattle.undo.specs use Out, TakesBackEach
+from Rattle.undo.types use Hunk, Outcome
+from native.List use drop, get_elem?, length
+from std.List use List, reverse, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub push_piece {𝓁} : push_piece-given {𝓁, _}
+push_piece = record {
+  loop-i = λ now. (now.start ≤ now.i) × (now.i ≤ now.end)
+      × (now.to.old ≡ now.args.to.old ++ piece now.start (now.i - now.start) now.text.now);
+  loop-i-measure = λ now. now.end - now.i;
+}
+
+abbrev pub take_out_all {𝓁} : take_out_all-given {𝓁, _}
+take_out_all = record {
+  loop-i = λ now. (now.i ≤ length now.hunks.now) × Out (drop now.i now.hunks.now) now.file.now now.now;
+  loop-i-measure = λ now. now.i;
+}

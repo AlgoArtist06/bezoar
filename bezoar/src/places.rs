@@ -154,7 +154,7 @@ pub fn all(home: &str, folders: &[String], user: &str, root: &str) -> Found {
                 continue;
             }
         }
-        collect(&name, why, 2, &mut found);
+        collect(&name, why, 1, &mut found);
     }
     let mut seen: Vec<String> = Vec::new();
     found.places.retain(|(place, _)| {
@@ -164,3 +164,39 @@ pub fn all(home: &str, folders: &[String], user: &str, root: &str) -> Found {
     });
     found
 }
+
+/// Folders that hold what tools fetched or made, or Git's own data.
+const SKIPPED: &[&str] =
+    &[".git", "node_modules", "target", ".venv", "venv", "__pycache__", "dist", "build", ".next", ".cache", "vendor", ".tox"];
+
+const MAX_PROJECT_FILE: u64 = 1_000_000;
+
+/// Calls `visit` with the path and the text of each file below `folder`, and says whether it saw them all.
+pub fn each_file(folder: &str, left: &mut usize, visit: &mut dyn FnMut(&str, &str)) -> bool {
+    let Ok(entries) = fs::read_dir(folder) else { return false };
+    let mut names: Vec<String> = entries.filter_map(|it| it.ok()).map(|it| it.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    let mut all = true;
+    for name in names {
+        let path = format!("{folder}/{name}");
+        let Ok(data) = fs::symlink_metadata(&path) else { continue };
+        if data.is_dir() {
+            if !SKIPPED.contains(&name.as_str()) {
+                all = each_file(&path, left, visit) && all;
+            }
+        } else if data.is_file() && data.len() <= MAX_PROJECT_FILE {
+            if *left == 0 {
+                return false;
+            }
+            *left -= 1;
+            match fs::read(&path) {
+                Ok(bytes) if !bytes.contains(&0) => visit(&path, &String::from_utf8_lossy(&bytes)),
+                Ok(_) => {}
+                Err(_) => all = false,
+            }
+        }
+    }
+    all
+}
+
+pub const MAX_PROJECT_FILES: usize = 50_000;

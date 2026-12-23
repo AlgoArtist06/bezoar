@@ -84,7 +84,8 @@ fn is_telling(text: &[u8], at: usize, size: usize) -> bool
 /// A fragment counts as evidence only if it holds this many different bytes. A row of dashes doesn't.
 pub const TELLING: usize = 8;
 
-const BUCKETS: usize = 65536;
+/// A prime, so that every byte of a fragment counts.
+const BUCKETS: usize = 65521;
 
 /// Fragments are found by their first bytes, this many.
 pub const START: usize = 12;
@@ -97,7 +98,7 @@ fn bucket(text: &[u8], at: usize) -> usize
     let mut hash: u64 = 0;
     let mut i = 0;
     while i < START {
-        hash = (hash * 31 + text[at + i] as u64) % 16_777_213;
+        hash = hash * 16 + text[at + i] as u64;
         i += 1;
     }
     (hash % BUCKETS as u64) as usize
@@ -145,16 +146,18 @@ impl Index {
     {
         let mut i = 0;
         while i < one.len() && one.len() - i >= size {
-            if is_telling(one, i, size) {
-                let home = bucket(one, i);
-                let mut k = 0;
-                while k < self.buckets[home].len() {
-                    let place = self.buckets[home][k];
-                    if self.text.len() - place >= size && same_piece(one, i, &self.text, place, size) {
+            let home = bucket(one, i);
+            let mut k = 0;
+            while k < self.buckets[home].len() {
+                let place = self.buckets[home][k];
+                if self.text.len() - place >= size && same_piece(one, i, &self.text, place, size) {
+                    // The answer is the same at each such place, so the others needn't be looked at.
+                    if is_telling(one, i, size) {
                         return Some((i, place));
                     }
-                    k += 1;
+                    break;
                 }
+                k += 1;
             }
             i += 1;
         }

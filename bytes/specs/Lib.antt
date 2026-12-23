@@ -58,17 +58,17 @@ IsShared size one other (some place) = SharedAt size one other place.0 place.1
 -- The bucket of a fragment, by its first 12 bytes.
 abbrev pub hash_from : ℕ → List ℕ → ℕ
 hash_from hash [] = hash
-hash_from hash (x ∷ rest) = hash_from ((hash * 31 + x) % 16777213) rest
+hash_from hash (x ∷ rest) = hash_from (hash * 16 + x) rest
 
 abbrev pub bucket : List ℕ → ℕ
-bucket fragment = hash_from 0 fragment % 65536
+bucket fragment = hash_from 0 fragment % 65521
 
 abbrev pub IsIn : List ℕ → ℕ → Type 0
 IsIn list x = (at : ℕ) × (get_elem? list at ≡ some x)
 
 -- Every place of the text is in the bucket of the 12 bytes there, and the buckets hold only such places.
 pub record IsIndex (text : List ℕ) (buckets : List (List ℕ)) : Type 0 where
-  pub all_there : length buckets ≡ 65536
+  pub all_there : length buckets ≡ 65521
   pub has : (at : ℕ) → at + 12 ≤ length text
       → (home : List ℕ) × (get_elem? buckets (bucket (piece at 12 text)) ≡ some home) × IsIn home at
   pub only : (n at : ℕ) (home : List ℕ) → get_elem? buckets n ≡ some home → IsIn home at → at + 12 ≤ length text

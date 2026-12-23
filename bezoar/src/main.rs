@@ -440,7 +440,7 @@ fn check(options: &Options, source: Option<&Source>, logs: &Logs, story: Option<
                 let shown = text.lines().nth(line - 1).unwrap_or("").to_string();
                 reasons.push((format!("line {line} names the source"), Some(shown)));
             } else if let Some((i, _)) = story.text.shared(text.as_bytes(), plan::FRAGMENT) {
-                let line = text.as_bytes()[..i].iter().filter(|byte| **byte == b'\n').count() + 1;
+                let line = line_at(text, i + plan::FRAGMENT / 2);
                 let shown = text.lines().nth(line - 1).unwrap_or("").to_string();
                 reasons.push((format!("line {line} holds text from the source"), Some(shown)));
             }
@@ -484,6 +484,9 @@ fn check(options: &Options, source: Option<&Source>, logs: &Logs, story: Option<
             }
         }
     }
+    if let (Some(source), Some(story)) = (source, story) {
+        hits += check_projects(options, source, logs, story, &found);
+    }
     if hits == 0 {
         println!();
         println!("{}", if source.is_some() { "None of them holds the source or its text." } else { "None of them holds a line that matches a common attack pattern." });
@@ -498,6 +501,62 @@ fn check(options: &Options, source: Option<&Source>, logs: &Logs, story: Option<
         }
     }
     hits > 0
+}
+
+/// The line that holds the byte `at`, counted from 1. A shared fragment often begins at the end of the line before.
+fn line_at(text: &str, at: usize) -> usize {
+    text.as_bytes()[..at].iter().filter(|byte| **byte == b'\n').count() + 1
+}
+
+/// A longer fragment is asked for here, since a project's code shares short ones with any page about it.
+const PROJECT_FRAGMENT: usize = 48;
+
+/// Looks through the folders in which a reached session worked. A script can write files that no log shows.
+fn check_projects(options: &Options, source: &Source, logs: &Logs, story: &Story, known: &places::Found) -> usize {
+    let screen = &options.screen;
+    let mut folders: Vec<&str> = Vec::new();
+    for (n, step) in logs.steps.iter().enumerate() {
+        let folder = logs.sessions[step.session].cwd.as_str();
+        if story.causes[n].is_some() && !folders.contains(&folder) && folder != options.home && folder != "/" {
+            folders.push(folder);
+        }
+    }
+    let mut hits: Vec<(String, usize, String)> = Vec::new();
+    let mut left = places::MAX_PROJECT_FILES;
+    let mut all = true;
+    for folder in &folders {
+        // A folder inside another one has been seen already.
+        if folders.iter().any(|other| paths::is_below(folder, other)) {
+            continue;
+        }
+        all = places::each_file(folder, &mut left, &mut |path: &str, text: &str| {
+            if source.file() == Some(path) || known.places.iter().any(|(place, _)| place.path == path) {
+                return;
+            }
+            let line = source.first_line(text).or_else(|| {
+                let (at, _) = story.text.shared(text.as_bytes(), PROJECT_FRAGMENT)?;
+                Some(line_at(text, at + PROJECT_FRAGMENT / 2))
+            });
+            if let Some(line) = line {
+                hits.push((path.to_string(), line, text.lines().nth(line - 1).unwrap_or("").to_string()));
+            }
+        }) && all;
+    }
+    if !hits.is_empty() {
+        screen.section("ALSO IN YOUR PROJECTS", "These files name the source or hold text from it. A script may have written them, which no log shows.");
+        for (path, line, shown) in hits.iter().take(30) {
+            println!("  {}", screen.bold(&visible(&paths::short(path, &options.home))));
+            println!("      line {line}  {}", screen.red(&one_line(shown, screen.width.saturating_sub(18))));
+        }
+        if hits.len() > 30 {
+            println!("  {}", screen.dim(&format!("and {} more files", hits.len() - 30)));
+        }
+    }
+    if !all {
+        println!();
+        println!("{}", screen.dim("Some folders were too large or closed, so this list may be incomplete."));
+    }
+    hits.len()
 }
 
 /// What is wrong with a line of an instruction or startup file, when there is no source to compare it with.

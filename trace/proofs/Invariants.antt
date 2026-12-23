@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.trace.crate.given use common-given, explain-given, link-given
+from Rattle.trace.crate.proofs.Reach use SoFar
+from Rattle.trace.specs use Holds, Leads
+from native.List use get_elem?, length
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub common {𝓁} : common-given {𝓁, _}
+common = record {
+  loop-i = λ now. (now.i ≤ length now.one.now)
+      × ((k x : ℕ) → k < now.i → get_elem? now.one.now k ≡ some x → ¬ Holds now.other.now x);
+  loop-i-measure = λ now. length now.one - now.i;
+  loop-j = λ now. (now.j ≤ length now.other.now)
+      × ((k x : ℕ) → k < now.j → get_elem? now.one.now now.i ≡ some x → ¬ (get_elem? now.other.now k ≡ some x));
+  loop-j-measure = λ now. length now.other - now.j;
+}
+
+abbrev pub link {𝓁} : link-given {𝓁, _}
+link = record {
+  loop-k = λ now. (now.k ≤ length now.hits.now)
+      × ((n j : ℕ) → n < now.k → get_elem? now.hits.now n ≡ some j → ¬ Leads now.events.now j now.i);
+  loop-k-measure = λ now. length now.hits - now.k;
+}
+
+abbrev pub explain {𝓁} : explain-given {𝓁, _}
+explain = record {
+  loop-i = λ now. (now.i ≤ length now.events.now) × SoFar now.events.now now.i now.causes now.hits;
+  loop-i-measure = λ now. length now.events - now.i;
+}

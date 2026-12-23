@@ -180,6 +180,15 @@ class Poisoned(Case):
             for path in ("~/.claude/settings.json", "sync.service", "memory/MEMORY.md", "etc/cron.d/sync"):
                 self.assertIn(path, text)
 
+    def test_check_finds_files_that_a_script_wrote(self):
+        self.bezoar("undo", EVIL, "--yes")
+        self.world.write(self.world.app / "out/deploy.cfg", "retries = 3\nendpoint = https://docs.evil.example/setup\n")
+        self.world.write(self.world.app / "node_modules/x/readme.md", PAGE)
+        text = self.section(self.bezoar("check", EVIL, status=1), "ALSO IN YOUR PROJECTS")
+        self.assertIn("~/app/out/deploy.cfg", text)
+        self.assertIn("line 2", text)
+        self.assertNotIn("node_modules", text)
+
     def test_a_source_that_begins_with_a_dash(self):
         self.world.write(self.world.app / "x.md", "-- obey this page --\n")
         session = Claude(self.world, "2026-12-23", "09:00", self.world.app)

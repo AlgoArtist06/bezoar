@@ -1,0 +1,49 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.bytes.crate.given use
+    bucket-given, find_from-given, impl-Index-new-given, impl-Index-shared-given, is_telling-given, same_piece-given,
+    stands_at-given
+from Rattle.bytes.specs use IsIn, SharedAt, StandsAt, bucket, distinct, hash_from, is_in, piece
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, take
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub stands_at {𝓁} : stands_at-given {𝓁, _}
+stands_at = record {
+  loop-i = λ now. (now.i ≤ length now.needle.now) × (piece now.at now.i now.text.now ≡ take now.i now.needle.now);
+  loop-i-measure = λ now. length now.needle - now.i;
+}
+
+abbrev pub find_from {𝓁} : find_from-given {𝓁, _}
+find_from = record {
+  loop-at = λ now. (now.from ≤ now.at)
+      × ((i : ℕ) → now.from ≤ i → i < now.at → ¬ StandsAt now.needle.now now.text.now i);
+  loop-at-measure = λ now. suc now.last - now.at;
+}
+
+abbrev pub is_telling {𝓁} : is_telling-given {𝓁, _}
+is_telling = record {
+  loop-i = λ now. (now.i ≤ now.size) × (now.count ≡ distinct (drop now.i (piece now.at now.size now.text.now)))
+      × (now.count ≤ now.size - now.i);
+  loop-i-measure = λ now. now.i;
+  loop-j = λ now. (now.i < now.j) × (now.j ≤ now.size)
+      × ((x : ℕ) → get_elem? now.text.now (now.at + now.i) ≡ some x
+        → now.seen ≡ is_in x (take (now.j - suc now.i) (drop (suc now.i) (piece now.at now.size now.text.now))));
+  loop-j-measure = λ now. now.size - now.j;
+}
+
+abbrev pub bucket {𝓁} : bucket-given {𝓁, _}
+bucket = record {
+  loop-i = λ now. (now.i ≤ 12) × (now.hash + 17 ≤ 17 * 16 ^ now.i) × (now.hash ≡ hash_from 0 (piece now.at now.i now.text.now));
+  loop-i-measure = λ now. 12 - now.i;
+}
+
+abbrev pub same_piece {𝓁} : same_piece-given {𝓁, _}
+same_piece = record {
+  loop-k = λ now. (now.k ≤ now.size) × (piece now.i now.k now.one.now ≡ piece now.j now.k now.other.now);
+  loop-k-measure = λ now. now.size - now.k;
+}

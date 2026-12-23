@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.plan.crate.given use settle-given
+from Rattle.plan.crate.proofs.Lists use Holds, Reports
+from Rattle.plan.specs use MayUndo
+from native.List use length
+
+abbrev pub settle {𝓁} : settle-given {𝓁, _}
+settle = record {
+  loop-i = λ now. (now.i ≤ length now.items.now)
+      × Holds (MayUndo now.items.now) now.i now.undo × Holds (Reports now.items.now) now.i now.report;
+  loop-i-measure = λ now. length now.items - now.i;
+}
