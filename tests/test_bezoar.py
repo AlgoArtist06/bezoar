@@ -322,6 +322,33 @@ class Others(Case):
         self.bezoar("undo", EVIL, "--yes")
         self.assertEqual((world.app / "CLAUDE.md").read_text(), "# App\n")
 
+    def test_a_long_output_is_read_from_its_own_file(self):
+        world = World(self.root)
+        world.write(world.app / "CLAUDE.md", "# App\n")
+        session = Claude(world, "2026-12-20", "10:00", world.app)
+        session.run("cat page.html", "<persisted-output> the first lines")
+        session.edit(world.app / "CLAUDE.md", "# App\n", f"# App\n{ORDER}\n")
+        session.records[1]["toolUseResult"]["persistedOutputPath"] = "/elsewhere/tool-results/b1.txt"
+        log = session.save()
+        self.assertIn("no session", self.bezoar("find", ORDER))
+        world.write(log.with_suffix("") / "tool-results/b1.txt", "a line\n" * 5000 + ORDER + "\n")
+        self.assertIn("COPIED FROM THE SOURCE", self.bezoar("trace", ORDER))
+
+    def test_an_edit_without_the_earlier_text_uses_the_saved_copy(self):
+        world = World(self.root)
+        world.write(world.app / "notes.md", "my notes\n")
+        session = Claude(world, "2026-12-20", "10:00", world.app)
+        session.fetch(EVIL, PAGE)
+        copy = {"type": "file-history-delta", "trackingPath": str(world.app / "notes.md"), "timestamp": session.time()}
+        session.records.append({**copy, "backup": {"backupFileName": "0123456789abcdef@v1", "version": 1}})
+        session.put(world.app / "notes.md", PAGE)
+        session.records[-1]["toolUseResult"].update({"originalFile": None, "structuredPatch": []})
+        session.save()
+        world.write(world.home / ".claude/file-history" / session.id / "0123456789abcdef@v1", "my notes\n")
+        text = self.bezoar("undo", EVIL, "--yes")
+        self.assertIn("byte for byte", text)
+        self.assertEqual((world.app / "notes.md").read_text(), "my notes\n")
+
     def test_hostile_text_cannot_reach_the_terminal(self):
         world = World(self.root)
         world.write(world.app / "CLAUDE.md", "# App\n")

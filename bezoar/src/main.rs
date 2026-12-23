@@ -163,21 +163,17 @@ fn log_files(folder: &str, depth: usize, into: &mut Vec<String>, closed: &mut Ve
 }
 
 fn read_logs(options: &Options) -> Logs {
-    let mut logs = Logs::new(&options.home);
+    let mut logs = Logs::new(&options.home, &format!("{}/file-history", options.claude));
     let mut closed = Vec::new();
     let mut claude = Vec::new();
     log_files(&format!("{}/projects", options.claude), 4, &mut claude, &mut closed);
     let mut codex = Vec::new();
     log_files(&format!("{}/sessions", options.codex), 4, &mut codex, &mut closed);
     log_files(&format!("{}/archived_sessions", options.codex), 4, &mut codex, &mut closed);
-    let history = format!("{}/file-history", options.claude);
     for file in &claude {
         match fs::read(file) {
-            Ok(bytes) => logs.read_claude(file, &String::from_utf8_lossy(&bytes), &|session: &str, name: &str| {
-                if name.contains('/') || name.contains("..") {
-                    return None;
-                }
-                fs::read_to_string(&format!("{history}/{session}/{name}")).ok()
+            Ok(bytes) => logs.read_claude(file, &String::from_utf8_lossy(&bytes), &|path: &str| {
+                fs::read(path).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
             }),
             Err(_) => closed.push(file.clone()),
         }

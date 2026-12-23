@@ -88,6 +88,8 @@ impl Step {
 
 pub struct Logs {
     pub home: String,
+    /// Where Claude Code keeps its copies of files from before each edit.
+    pub history: String,
     pub sessions: Vec<Session>,
     pub steps: Vec<Step>,
     /// Log files that couldn't be read at all.
@@ -210,8 +212,8 @@ fn shell_edits(reading: &command::Reading) -> Vec<Edit> {
 }
 
 impl Logs {
-    pub fn new(home: &str) -> Logs {
-        Logs { home: home.to_string(), sessions: Vec::new(), steps: Vec::new(), unreadable: Vec::new(), seen: HashSet::new() }
+    pub fn new(home: &str, history: &str) -> Logs {
+        Logs { home: home.to_string(), history: history.to_string(), sessions: Vec::new(), steps: Vec::new(), unreadable: Vec::new(), seen: HashSet::new() }
     }
 
     fn begin(&mut self, agent: Agent, id: &str, cwd: &str, time: &str) -> usize {
@@ -239,8 +241,8 @@ impl Logs {
 
     // ---- Claude Code
 
-    /// `file` is `ID.jsonl`, or `ID/subagents/agent-NAME.jsonl` for a subagent.
-    pub fn read_claude(&mut self, file: &str, text: &str, backup: &dyn Fn(&str, &str) -> Option<String>) {
+    /// `file` is `ID.jsonl`, or `ID/subagents/agent-NAME.jsonl` for a subagent. `open` gives a file's text.
+    pub fn read_claude(&mut self, file: &str, text: &str, open: &dyn Fn(&str) -> Option<String>) {
         let mut session = None;
         let mut calls: HashMap<String, Call> = HashMap::new();
         let mut order: Vec<String> = Vec::new();
@@ -249,7 +251,9 @@ impl Logs {
         let mut copies: HashMap<String, String> = HashMap::new();
         let stem = paths::name(file).trim_end_matches(".jsonl").to_string();
         let subagent = if file.contains("/subagents/") { stem.strip_prefix("agent-").map(|it| it.to_string()) } else { None };
-        let folder = if subagent.is_some() { paths::name(paths::parent(paths::parent(file))).to_string() } else { stem.clone() };
+        // The session's own folder lies beside its log. Its name is also that of its folder of copies.
+        let folder = if subagent.is_some() { paths::parent(paths::parent(file)) } else { file.trim_end_matches(".jsonl") }.to_string();
+        let copies_folder = format!("{}/{}", self.history, paths::name(&folder));
         for line in text.lines() {
             if line.trim().is_empty() {
                 continue;
@@ -328,7 +332,16 @@ impl Logs {
                         let id = block.get("tool_use_id").str().to_string();
                         if let Some(call) = calls.remove(&id) {
                             let result = record.get("toolUseResult");
-                            let mut step = self.claude_step(at, &time, &call, block, result, &cwd, &copies, &|name: &str| backup(&folder, name));
+                            let mut step = self.claude_step(at, &time, &call, block, result, &cwd, &|path: &str| {
+                                let name = copies.get(path)?;
+                                open(&inside(&copies_folder, name)?)
+                            });
+                            // The log holds only the start of a long output, and names the file that has all of it.
+                            if let Some(path) = result.get("persistedOutputPath").text() {
+                                if let Some(text) = inside(&format!("{folder}/tool-results"), paths::name(path)).and_then(|path| open(&path)) {
+                                    step.given = text;
+                                }
+                            }
                             if let Some(name) = result.get("agentId").text() {
                                 step.reads.push(format!("answer of {name}"));
                                 self.link_prompt(&id, name);
@@ -416,8 +429,7 @@ impl Logs {
         block: &Json,
         result: &Json,
         cwd: &str,
-        copies: &HashMap<String, String>,
-        backup: &dyn Fn(&str) -> Option<String>,
+        copy_of: &dyn Fn(&str) -> Option<String>,
     ) -> Step {
         let mut step = Step::new(at, time, Kind::Tool, &call.name);
         step.failed = block.get("is_error").is_true();
@@ -443,7 +455,7 @@ impl Logs {
                 let Some(path) = path else { return step };
                 step.asked = path.clone();
                 if !step.failed {
-                    let copy = copies.get(&path).filter(|name| !name.is_empty()).and_then(|name| backup(name));
+                    let copy = copy_of(&path);
                     step.edits.push(self.claude_edit(path, call, result, copy));
                 }
             }
@@ -737,6 +749,11 @@ impl Logs {
     pub fn sort(&mut self) {
         self.steps.sort_by(|one, other| one.time.cmp(&other.time));
     }
+}
+
+/// The path of the file `name` in `folder`. A log can't make bezoar read a file outside it.
+fn inside(folder: &str, name: &str) -> Option<String> {
+    if name.is_empty() || name.contains('/') || name.contains("..") { None } else { Some(format!("{folder}/{name}")) }
 }
 
 fn edited_path(input: &Json) -> Option<&str> {
