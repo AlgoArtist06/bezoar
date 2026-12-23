@@ -1,0 +1,108 @@
+-- Why the index finds every shared fragment: each place of the text is in the bucket of its first 12 bytes.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.bytes.specs use IsIn, IsIndex, IsPieceIn, IsShared, SamePiece, SharedAt, bucket, piece, telling
+from native.List use get_elem?, length, set
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+in_more : (list : List ℕ) (x y : ℕ) → IsIn (list ++ [ x ]) y → IsIn list y ⊎ (x ≡ y)
+in_more [] x y (zero, is) = inr cc
+in_more [] x y (suc at, is) = absurd cc
+in_more (z ∷ list) x y (zero, is) = inl (0, is)
+in_more (z ∷ list) x y (suc at, is) = elim (in_more list x y (at, is)) [ inl old ↦ inl (suc old.0, old.1) | inr new ↦ inr new ]
+
+still_in : (list : List ℕ) (x y : ℕ) → IsIn list y → IsIn (list ++ [ x ]) y
+still_in [] x y (at, is) = absurd cc
+still_in (z ∷ list) x y (zero, is) = (0, is)
+still_in (z ∷ list) x y (suc at, is) = let it = still_in list x y (at, is) in (suc it.0, it.1)
+
+now_in : (list : List ℕ) (x : ℕ) → IsIn (list ++ [ x ]) x
+now_in [] x = (0, refl)
+now_in (z ∷ list) x = let it = now_in list x in (suc it.0, it.1)
+
+mod _ {A : Type 0} where
+  set_there : (list : List A) (i : ℕ) (old new : A) → get_elem? list i ≡ some old → get_elem? (set list i new) i ≡ some new
+  set_there [] i old new is = absurd cc
+  set_there (x ∷ list) zero old new is = refl
+  set_there (x ∷ list) (suc i) old new is = set_there list i old new is
+
+  set_elsewhere : (list : List A) (i j : ℕ) (new : A) → ¬ (i ≡ j) → get_elem? (set list i new) j ≡ get_elem? list j
+  set_elsewhere [] i j new other = refl
+  set_elsewhere (x ∷ list) zero zero new other = absurd (other refl)
+  set_elsewhere (x ∷ list) zero (suc j) new other = refl
+  set_elsewhere (x ∷ list) (suc i) zero new other = refl
+  set_elsewhere (x ∷ list) (suc i) (suc j) new other = set_elsewhere list i j new λ same. other (ap suc same)
+
+  same_length : (list : List A) (i : ℕ) (new : A) → length (set list i new) ≡ length list
+  same_length [] i new = refl
+  same_length (x ∷ list) zero new = refl
+  same_length (x ∷ list) (suc i) new = ap suc (same_length list i new)
+
+same_or_not : (i j : ℕ) → (i ≡ j) ⊎ (¬ (i ≡ j))
+same_or_not zero zero = inl refl
+same_or_not zero (suc j) = inr λ same. absurd omega
+same_or_not (suc i) zero = inr λ same. absurd omega
+same_or_not (suc i) (suc j) = elim (same_or_not i j) [ inl same ↦ inl (ap suc same) | inr other ↦ inr λ same. other (omega same) ]
+
+-- The first `n` places of the text are in their buckets.
+pub record Filled (text : List ℕ) (buckets : List (List ℕ)) (n : ℕ) : Type 0 where
+  pub all_there : length buckets ≡ 65521
+  pub has : (at : ℕ) → at < n → at + 12 ≤ length text
+      → (home : List ℕ) × (get_elem? buckets (bucket (piece at 12 text)) ≡ some home) × IsIn home at
+  pub only : (b at : ℕ) (home : List ℕ) → get_elem? buckets b ≡ some home → IsIn home at → at + 12 ≤ length text
+
+pub filled_start : (text : List ℕ) (buckets : List (List ℕ)) → length buckets ≡ 65521
+    → ((b : ℕ) (home : List ℕ) → get_elem? buckets b ≡ some home → home ≡ []) → Filled text buckets 0
+filled_start text buckets all empty = record {
+  all_there = all;
+  has = λ at below. absurd omega;
+  only = λ b at home is (k, held). absurd (let nothing : get_elem? {A = ℕ} [] k ≡ some at = subst (λ list. get_elem? list k ≡ some at) (empty b home is) held in cc);
+}
+
+pub filled_more : (text : List ℕ) (buckets : List (List ℕ)) (n : ℕ) (home : List ℕ) → Filled text buckets n
+    → n + 12 ≤ length text → get_elem? buckets (bucket (piece n 12 text)) ≡ some home
+    → Filled text (set buckets (bucket (piece n 12 text)) (home ++ [ n ])) (suc n)
+filled_more text buckets n home known fits here = record {
+  all_there = same_length buckets own (home ++ [ n ]) ∙ known.all_there;
+  has = λ at below fits_too. elim (last at below) [
+      inr same ↦ (home ++ [ n ],
+        ap (λ k. get_elem? (set buckets own (home ++ [ n ])) (bucket (piece k 12 text))) same ∙ set_there buckets own home (home ++ [ n ]) here,
+        subst (IsIn (home ++ [ n ])) (sym same) (now_in home n))
+    | inl before ↦ old at (known.has at before fits_too)
+    ];
+  only = λ b at list is held. elim (same_or_not own b) [
+      inl same ↦
+        let list_is : list ≡ home ++ [ n ] =
+          (let both : some list ≡ some (home ++ [ n ]) =
+            sym is ∙ ap (get_elem? (set buckets own (home ++ [ n ]))) (sym same) ∙ set_there buckets own home (home ++ [ n ]) here in cc) in
+        elim (in_more home n at (subst (λ it. IsIn it at) list_is held)) [
+          inl before ↦ known.only own at home here before
+        | inr new ↦ omega (fits, new)
+        ]
+    | inr other ↦ known.only b at list (sym (set_elsewhere buckets own b (home ++ [ n ]) other) ∙ is) held
+    ];
+}
+  where
+    own : ℕ
+    own = bucket (piece n 12 text)
+    last : (at : ℕ) → at < suc n → (at < n) ⊎ (at ≡ n)
+    last at below = omega
+    old : (at : ℕ) → ((list : List ℕ) × (get_elem? buckets (bucket (piece at 12 text)) ≡ some list) × IsIn list at)
+        → (list : List ℕ) × (get_elem? (set buckets (bucket (piece n 12 text)) (home ++ [ n ])) (bucket (piece at 12 text)) ≡ some list) × IsIn list at
+    old at (list, is, held) = elim (same_or_not (bucket (piece n 12 text)) (bucket (piece at 12 text))) [
+        inl same ↦ (home ++ [ n ],
+          ap (get_elem? (set buckets (bucket (piece n 12 text)) (home ++ [ n ]))) (sym same) ∙ set_there buckets (bucket (piece n 12 text)) home (home ++ [ n ]) here,
+          still_in home n at (subst (λ it. IsIn it at) (let both : some list ≡ some home = sym is ∙ ap (get_elem? buckets) (sym same) ∙ here in cc) held))
+      | inr other ↦ (list, set_elsewhere buckets (bucket (piece n 12 text)) (bucket (piece at 12 text)) (home ++ [ n ]) other ∙ is, held)
+      ]
+
+pub filled_end : (text : List ℕ) (buckets : List (List ℕ)) (n : ℕ) → Filled text buckets n → length text < n + 12 → IsIndex text buckets
+filled_end text buckets n known done = record {
+  all_there = known.all_there;
+  has = λ at fits. known.has at omega fits;
+  only = known.only;
+}

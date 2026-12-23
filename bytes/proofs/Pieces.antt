@@ -1,14 +1,14 @@
 -- Lemmas on pieces of a text, for loops that compare byte by byte.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.bytes.specs use IsIn, OnlyAt, StandsAt, bucket, distinct, hash_from, is_in, piece
+from Rattle.bytes.specs use IsIn, OnlyAt, StandsAlone, StandsAt, bucket, distinct, hash_from, is_in, piece
 from native.Bool use eqb
 from native.List use drop, get_elem?, length, length-append, length-drop, length-take, take
 from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ {ℓ} {A : Type ℓ} where
   same_place : (list : List A) (i j : ℕ) → i ≡ j → get_elem? list i ≡ get_elem? list j
@@ -80,3 +80,77 @@ drop_one (first ∷ rest) (suc i) x is = drop_one rest i x is
 pub distinct_more : (list : List ℕ) (i x : ℕ) → get_elem? list i ≡ some x
     → distinct (drop i list) ≡ cond (is_in x (drop (suc i) list)) 0 1 + distinct (drop (suc i) list)
 distinct_more list i x is = ap distinct (drop_one list i x is)
+
+-- Searching for a needle: the first place that stands, and the places before it that don't.
+pub not_before : (Is : ℕ → Type 0) (from at : ℕ) → ((i : ℕ) → from ≤ i → i < at → ¬ Is i) → ¬ Is at
+    → (i : ℕ) → from ≤ i → i < suc at → ¬ Is i
+not_before Is from at known here i above below = elim (last i below) [
+    inl before ↦ known i above before
+  | inr same ↦ subst (λ n. ¬ Is n) (sym same) here
+  ]
+  where
+    last : (i : ℕ) → i < suc at → (i < at) ⊎ (i ≡ at)
+    last i below = omega
+
+-- A needle can't stand where the text is too short for it.
+pub too_far : (needle text : List ℕ) (at : ℕ) → length text < at + length needle → ¬ StandsAt needle text at
+too_far needle text at short (fits, _) = absurd omega
+
+-- Two places, the first one and a later one, rule out that any is the only one.
+pub two_places : (needle text : List ℕ) (one two : ℕ) → StandsAt needle text one → StandsAt needle text two → one < two
+    → (at : ℕ) → ¬ OnlyAt needle text at
+two_places needle text one two first second less at (_, only) = absurd (omega (only one first, only two second))
+
+pub no_place : (needle text : List ℕ) → ((at : ℕ) → 0 ≤ at → ¬ StandsAt needle text at) → (at : ℕ) → ¬ OnlyAt needle text at
+no_place needle text nowhere at (stands, _) = nowhere at omega stands
+
+-- The first place, with none after it, is the only one.
+pub one_place : (needle text : List ℕ) (at : ℕ) → StandsAt needle text at
+    → ((i : ℕ) → 0 ≤ i → i < at → ¬ StandsAt needle text i) → ((i : ℕ) → suc at ≤ i → ¬ StandsAt needle text i)
+    → OnlyAt needle text at
+one_place needle text at stands before after = (stands, λ i other. elim (where_is i) [
+    inl less ↦ absurd (before i omega less other)
+  | inr rest ↦ elim rest [ inl same ↦ same | inr more ↦ absurd (after i more other) ]
+  ])
+  where
+    where_is : (i : ℕ) → (i < at) ⊎ ((i ≡ at) ⊎ (suc at ≤ i))
+    where_is i = omega
+
+abbrev pub NoNameIn : (name text : List ℕ) → (from at : ℕ) → Type 0
+NoNameIn name text from at = (i : ℕ) → from ≤ i → i < at → ¬ StandsAlone name text i
+
+-- The next place where the bytes stand isn't a name of its own, so the search goes on after it.
+pub skips_place : (name text : List ℕ) (from at place : ℕ) → NoNameIn name text from at → at ≤ place
+    → ((i : ℕ) → at ≤ i → i < place → ¬ StandsAt name text i) → ¬ StandsAlone name text place
+    → NoNameIn name text from (suc place)
+skips_place name text from at place known above between not_alone i above_from below alone = elim (where_is i below) [
+    inl less ↦ known i above_from less alone
+  | inr rest ↦ elim rest [
+      inl middle ↦ between i middle.0 middle.1 alone.stands
+    | inr same ↦ not_alone (subst (StandsAlone name text) same alone)
+    ]
+  ]
+  where
+    where_is : (i : ℕ) → i < suc place → (i < at) ⊎ (((at ≤ i) × (i < place)) ⊎ (i ≡ place))
+    where_is i below = omega
+
+pub no_more_names : (name text : List ℕ) (from at : ℕ) → NoNameIn name text from at
+    → ((i : ℕ) → at ≤ i → ¬ StandsAt name text i) → (i : ℕ) → from ≤ i → ¬ StandsAlone name text i
+no_more_names name text from at known none_after i above alone = elim (where_is i) [
+    inl less ↦ known i above less alone
+  | inr more ↦ none_after i more alone.stands
+  ]
+  where
+    where_is : (i : ℕ) → (i < at) ⊎ (at ≤ i)
+    where_is i = omega
+
+pub first_name : (name text : List ℕ) (from at place : ℕ) → NoNameIn name text from at
+    → ((i : ℕ) → at ≤ i → i < place → ¬ StandsAt name text i)
+    → (i : ℕ) → from ≤ i → i < place → ¬ StandsAlone name text i
+first_name name text from at place known between i above below alone = elim (where_is i) [
+    inl less ↦ known i above less alone
+  | inr more ↦ between i more below alone.stands
+  ]
+  where
+    where_is : (i : ℕ) → (i < at) ⊎ (at ≤ i)
+    where_is i = omega

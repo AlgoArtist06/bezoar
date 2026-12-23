@@ -89,3 +89,14 @@ pub record IsIndex (text : List ℕ) (buckets : List (List ℕ)) : Type 0 where
   pub has : (at : ℕ) → at + 12 ≤ length text
       → (home : List ℕ) × (get_elem? buckets (bucket (piece at 12 text)) ≡ some home) × IsIn home at
   pub only : (n at : ℕ) (home : List ℕ) → get_elem? buckets n ≡ some home → IsIn home at → at + 12 ≤ length text
+
+abbrev pub AllFit : (places : List ℕ) → ℕ → Type 0
+AllFit places end = (place : ℕ) → IsIn places place → place ≤ end
+
+-- `other` holds the same `size` bytes at `place` as `one` does at `i`.
+abbrev pub SamePiece : (one : List ℕ) → ℕ → (other : List ℕ) → (size place : ℕ) → Type 0
+SamePiece one i other size place = (place + size ≤ length other) × (piece i size one ≡ piece place size other)
+
+abbrev pub IsPieceIn : (one : List ℕ) → ℕ → (other places : List ℕ) → ℕ → Option ℕ → Type 0
+IsPieceIn one i other places size none = (place : ℕ) → IsIn places place → ¬ SamePiece one i other size place
+IsPieceIn one i other places size (some place) = SamePiece one i other size place

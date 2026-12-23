@@ -189,18 +189,11 @@ impl Index {
     {
         let mut i = 0;
         while i < one.len() && one.len() - i >= size {
-            let home = bucket(one, i);
-            let mut k = 0;
-            while k < self.buckets[home].len() {
-                let place = self.buckets[home][k];
-                if self.text.len() - place >= size && same_piece(one, i, &self.text, place, size) {
-                    // The answer is the same at each such place, so the others needn't be looked at.
-                    if is_telling(one, i, size) {
-                        return Some((i, place));
-                    }
-                    break;
+            // Whether the fragment is telling is the same at each place, so one place is enough.
+            if let Some(place) = find_piece(one, i, &self.text, &self.buckets[bucket(one, i)], size) {
+                if is_telling(one, i, size) {
+                    return Some((i, place));
                 }
-                k += 1;
             }
             i += 1;
         }
@@ -213,6 +206,23 @@ impl Index {
     {
         &self.text
     }
+}
+
+/// The first of `places` where `other` holds the `size` bytes that `one` has at `i`.
+#[total]
+fn find_piece(one: &[u8], i: usize, other: &[u8], places: &[usize], size: usize) -> Option<usize>
+    requires { (i + size ≤ length one.now) × specs.AllFit places.now (length other.now) }
+    ensures { specs.IsPieceIn one.now i other.now places.now size result }
+{
+    let mut k = 0;
+    while k < places.len() {
+        let place = places[k];
+        if other.len() - place >= size && same_piece(one, i, other, place, size) {
+            return Some(place);
+        }
+        k += 1;
+    }
+    None
 }
 
 #[total]

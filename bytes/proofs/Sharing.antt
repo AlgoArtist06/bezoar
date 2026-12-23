@@ -1,0 +1,44 @@
+-- Why the search for a shared fragment misses none.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.bytes.specs use IsIn, IsIndex, IsPieceIn, IsShared, SamePiece, SharedAt, bucket, piece, telling
+from native.List use get_elem?, length
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- No place of the bucket holds the fragment, so no place of the text does.
+pub none_in_bucket : (one text home : List ℕ) (buckets : List (List ℕ)) (i size : ℕ) → IsIndex text buckets
+    → ((other : List ℕ) (j : ℕ) → piece i size one ≡ piece j size other → bucket (piece i 12 one) ≡ bucket (piece j 12 other))
+    → 12 ≤ size → get_elem? buckets (bucket (piece i 12 one)) ≡ some home → IsPieceIn one i text home size none
+    → (j : ℕ) → ¬ SharedAt size one text i j
+none_in_bucket one text home buckets i size index same_bucket enough here nowhere j (_, fits, same, _) =
+  let (list, is, held) = index.has j omega in
+  let list_is : list ≡ home =
+    (let both : some list ≡ some home = sym is ∙ ap (get_elem? buckets) (sym (same_bucket text j same)) ∙ here in cc) in
+  nowhere j (subst (λ it. IsIn it j) list_is held) (fits, same)
+
+-- The fragment isn't evidence, wherever it stands.
+pub not_telling : (one text : List ℕ) (i size : ℕ) → telling (piece i size one) ≡ false → (j : ℕ) → ¬ SharedAt size one text i j
+not_telling one text i size dull j (_, _, _, tells) = absurd cc
+
+abbrev pub NoneBelow : (one text : List ℕ) (size i : ℕ) → Type 0
+NoneBelow one text size i = (k j : ℕ) → k < i → ¬ SharedAt size one text k j
+
+pub none_yet : (one text : List ℕ) (size : ℕ) → NoneBelow one text size 0
+none_yet one text size k j below = absurd omega
+
+pub none_more : (one text : List ℕ) (size i : ℕ) → NoneBelow one text size i → ((j : ℕ) → ¬ SharedAt size one text i j)
+    → NoneBelow one text size (suc i)
+none_more one text size i known here k j below = elim (last below) [
+    inl before ↦ known k j before
+  | inr same ↦ subst (λ n. ¬ SharedAt size one text n j) (sym same) (here j)
+  ]
+  where
+    last : k < suc i → (k < i) ⊎ (k ≡ i)
+    last below = omega
+
+pub none_at_all : (one text : List ℕ) (size i : ℕ) → NoneBelow one text size i → length one < i + size → IsShared size one text none
+none_at_all one text size i known done k j (fits, a, b, c) = known k j omega (fits, a, b, c)
