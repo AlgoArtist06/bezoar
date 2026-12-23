@@ -110,3 +110,18 @@ It never follows a link, and it stops at a file that changed while it was workin
 - **Commits.** bezoar restores files and doesn't run Git. After an undo it prints the commands that save the clean files on a new branch.
 - **A hostile user account.** Someone who controls your account can forge the logs or change this program.
 - **Platform.** The program runs on x86-64 Linux with AVX2, which is the only target that Rattle has.
+
+## Compare it with other tools
+
+These are the closest tools that I read about in December 2026.
+Search again before you call any of this new, because several of them are only weeks old.
+
+- [detaint](https://github.com/RicoKomenda/detaint) also traces a source through Claude Code and Codex, takes changes back out, and lists outside effects. It can also replay a task to test whether an agent is clean, which bezoar can't. It records through hooks, so it sees nothing from before you installed them. bezoar reads the logs that already exist.
+- [AgentDFIR](https://github.com/efij/AgentDFIR) reads the logs of many more agents and writes detailed incident reports. Its README says that it doesn't roll anything back.
+- [agentdetox](https://github.com/chriswu727/agentdetox) guards and restores memory, rules, skills and settings files, but not source code.
+- [Turnal](https://github.com/AadiJo/turnal) restores a workspace to an earlier agent turn. You have to know which turn was bad.
+
+Three findings from papers shaped the design.
+Undoing only the logged calls left harm after 44 to 51% of the successful attacks that planned for cleanup ([arXiv 2612.31782](https://arxiv.org/abs/2612.31782)), so `bezoar check` reads the real files too.
+In scripted benchmarks, two systems that restore checkpoints threw away 54% and 57% of the unrelated work ([arXiv 2612.19986](https://arxiv.org/abs/2612.19986)), so bezoar undoes single changes.
+A summary of a session can hide where a text came from ([arXiv 2610.29869](https://arxiv.org/abs/2610.29869)), so bezoar keeps a summarized session as reached, and says so.

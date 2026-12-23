@@ -1,18 +1,19 @@
 -- What follows from the specs. These show that the specs say what the README claims.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
 from Rattle.json.specs use IsBody
 from Rattle.plan.specs use IsIn, IsReached, IsSettled, MayUndo
 from Rattle.trace.specs use Answers, Explains, Reached, later_in_session, passed_on, took_in
 from Rattle.trace.types use Cause, Event, Session, Source, Through
+from Rattle.bytes.specs use OnlyAt
 from Rattle.undo.specs use
-    File, IsStep, nothing, put_back, refuse, stepped, IsExact, IsNow, Out, TakesBack, TakesBackAll, TakesBackEach, done, keeps, next, out_none, out_one,
+    TakesOut, swapped, File, IsStep, nothing, put_back, refuse, stepped, IsExact, IsNow, Out, TakesBack, TakesBackAll, TakesBackEach, done, keeps, next, out_none, out_one,
     refuses, restores, takes_out
 from Rattle.undo.types use Step, Change, Holds, Hunk, Kept, Missing, Outcome, Restored, Side, Unknown
 from Rattle.plan.types use Item, Plan
-from native.List use get_elem?
+from native.List use drop, drop-drop, drop_left, get_elem?, length, take, take_left
 from std.Bool use false, true
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -113,3 +114,17 @@ pub restore_keeps_edits : (before after now : File) (step : Step) → IsStep bef
 restore_keeps_edits before after now _ (nothing is) other _ = absurd (other is)
 restore_keeps_edits before after now _ (put_back _ is) _ other = absurd (other is)
 restore_keeps_edits before after now _ (refuse _ _) _ _ = refl
+
+-- Undo: whatever others wrote before and after the change's text stays, byte for byte.
+pub later_edits_stay : (old written front back after : List ℕ)
+    → OnlyAt written (front ++ (written ++ back)) (length front)
+    → TakesOut old written (front ++ (written ++ back)) (some after) → after ≡ front ++ (old ++ back)
+later_edits_stay old written front back after only (at, found, is) =
+  is ∙ ap (swapped old written (front ++ (written ++ back))) (only.1 at found.0) ∙ sides
+  where
+    sides : swapped old written (front ++ (written ++ back)) (length front) ≡ front ++ (old ++ back)
+    sides = λ i. take_left front (written ++ back) i ++ (old ++ rest i)
+      where
+        rest : drop (length front + length written) (front ++ (written ++ back)) ≡ back
+        rest = sym (drop-drop (length written) (length front) (front ++ (written ++ back)))
+          ∙ ap (drop (length written)) (drop_left front (written ++ back)) ∙ drop_left written back
