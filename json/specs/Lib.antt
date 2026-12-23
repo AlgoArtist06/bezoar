@@ -1,4 +1,6 @@
 -- The grammar of JSON, from RFC 8259, with what each text means. A text is the list of its bytes.
 
 pub mod Texts
+pub mod Values
 pub from Texts use *
+pub from Values use *

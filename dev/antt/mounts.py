@@ -9,7 +9,8 @@ uses = {
     "undo-types": [],
     "plan-types": [],
     "bytes-specs": [],
-    "json-specs": [],
+    "json-types": [],
+    "json-specs": ["json-types"],
     "trace-specs": ["trace-types"],
     "undo-specs": ["undo-types", "bytes-specs"],
     "plan-specs": ["plan-types", "trace-types", "bytes-specs"],
@@ -20,6 +21,10 @@ up = "../" * 3
 def write(folder: pathlib.Path, name: str, mounts: list[str], deep: str) -> None:
     folder.mkdir(exist_ok=True)
     found = {key: f"{deep}{up}{path}" for key, path in base.items()}
+    if deep:
+        # A library's own files import each other by the name that Rattle gives it.
+        crate, kind = folder.name.split("-")
+        found[f"Rattle.{crate}.{kind}"] = "."
     for mount in mounts:
         crate, kind = mount.split("-")
         found[f"Rattle.{crate}.{kind}"] = f"{deep}{mount}"

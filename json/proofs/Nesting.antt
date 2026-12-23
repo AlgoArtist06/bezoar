@@ -1,0 +1,99 @@
+-- Why the loops over a list's items and an object's fields follow the grammar.
+
+from Prim.Native.Nat use ℕ
+from Rattle.json.specs.Texts use IsSpace, LeavesOut
+from Rattle.json.specs.Values use
+    IsElement, IsFields, IsItems, IsList, IsName, IsObject, empty_list, empty_object, fields_of, is_list, is_object,
+    items_of, last_field, last_item, more_fields, more_items
+from Rattle.json.types use
+    Json, Json-Object-pair-list, Json-Object-pair-list-cons, Json-Object-pair-list-nil, Json-Object-pair-make,
+    Json-list, Json-list-cons, Json-list-nil
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+joined : (used now after : List ℕ) (text : List ℕ) → text ≡ used ++ now → (rest : List ℕ) → now ≡ rest ++ after → text ≡ (used ++ rest) ++ after
+joined used now after text one rest two = one ∙ ap (λ it. used ++ it) two ∙ sym (append_assoc used rest after)
+
+-- The items so far, in front of more of them.
+abbrev pub items_then : List Json → Json-list → Json-list
+items_then [] more = more
+items_then (item ∷ items) more = Json-list-cons item (items_then items more)
+
+then_one : (items : List Json) (item : Json) (more : Json-list) → items_then (items ++ [ item ]) more ≡ items_then items (Json-list-cons item more)
+then_one [] item more = refl
+then_one (first ∷ items) item more = ap (Json-list-cons first) (then_one items item more)
+
+then_none : (items : List Json) → items_then items Json-list-nil ≡ items_of items
+then_none [] = refl
+then_none (first ∷ items) = ap (Json-list-cons first) (then_none items)
+
+-- If the text that is left holds `more`, then the whole text holds the items so far and `more`.
+abbrev pub ItemsSoFar : (text : List ℕ) → List Json → (now : List ℕ) → Type 0
+ItemsSoFar text items now = (after rest : List ℕ) (more : Json-list) → now ≡ rest ++ after → IsItems more rest
+    → LeavesOut (IsItems (items_then items more)) text after
+
+pub items_start : (text : List ℕ) → ItemsSoFar text [] text
+items_start text after rest more is held = (rest, held, is)
+
+pub items_comma : (text now left rest : List ℕ) (items : List Json) (item : Json) → ItemsSoFar text items now
+    → LeavesOut (IsElement item) now left → left ≡ 44 ∷ rest → ItemsSoFar text (items ++ [ item ]) rest
+items_comma text now left rest items item so_far (used, is_item, all) comma after tail more is held =
+  subst (λ it. LeavesOut (IsItems it) text after) (sym (then_one items item more))
+    (so_far after (used ++ (44 ∷ tail)) (Json-list-cons item more)
+      (joined used left after now all (44 ∷ tail) (comma ∙ ap (λ it. 44 ∷ it) is))
+      (more_items item more used tail is_item held))
+
+pub items_end : (text now left rest : List ℕ) (items : List Json) (item : Json) → ItemsSoFar text items now
+    → LeavesOut (IsElement item) now left → left ≡ 93 ∷ rest → LeavesOut (IsList (items ++ [ item ])) text rest
+items_end text now left rest items item so_far (used, is_item, all) bracket =
+  let (whole, held, is) = so_far rest (used ++ [ 93 ]) (Json-list-cons item Json-list-nil)
+    (joined used left rest now all [ 93 ] bracket) (last_item item used is_item) in
+  (whole, is_list _ whole (subst (λ it. IsItems it whole) (sym (then_one items item Json-list-nil) ∙ then_none (items ++ [ item ])) held), is)
+
+pub no_items : (text left rest : List ℕ) → LeavesOut IsSpace text left → left ≡ 93 ∷ rest → LeavesOut (IsList []) text rest
+no_items text left rest (blanks, is_space, all) bracket =
+  (blanks ++ [ 93 ], empty_list blanks is_space, joined blanks left rest text all [ 93 ] bracket)
+
+-- The same for the fields of an object.
+abbrev pub fields_then : List (List ℕ × Json) → Json-Object-pair-list → Json-Object-pair-list
+fields_then [] more = more
+fields_then (field ∷ fields) more = Json-Object-pair-list-cons (Json-Object-pair-make field.0 field.1) (fields_then fields more)
+
+then_field : (fields : List (List ℕ × Json)) (field : List ℕ × Json) (more : Json-Object-pair-list)
+    → fields_then (fields ++ [ field ]) more ≡ fields_then fields (Json-Object-pair-list-cons (Json-Object-pair-make field.0 field.1) more)
+then_field [] field more = refl
+then_field (first ∷ fields) field more = ap (Json-Object-pair-list-cons (Json-Object-pair-make first.0 first.1)) (then_field fields field more)
+
+then_no_field : (fields : List (List ℕ × Json)) → fields_then fields Json-Object-pair-list-nil ≡ fields_of fields
+then_no_field [] = refl
+then_no_field (first ∷ fields) = ap (Json-Object-pair-list-cons (Json-Object-pair-make first.0 first.1)) (then_no_field fields)
+
+abbrev pub FieldsSoFar : (text : List ℕ) → List (List ℕ × Json) → (now : List ℕ) → Type 0
+FieldsSoFar text fields now = (after rest : List ℕ) (more : Json-Object-pair-list) → now ≡ rest ++ after → IsFields more rest
+    → LeavesOut (IsFields (fields_then fields more)) text after
+
+pub fields_start : (text : List ℕ) → FieldsSoFar text [] text
+fields_start text after rest more is held = (rest, held, is)
+
+pub fields_comma : (text now middle left rest name : List ℕ) (fields : List (List ℕ × Json)) (item : Json)
+    → FieldsSoFar text fields now → LeavesOut (IsName name) now middle → LeavesOut (IsElement item) middle left
+    → left ≡ 44 ∷ rest → FieldsSoFar text (fields ++ [ (name, item) ]) rest
+fields_comma text now middle left rest name fields item so_far (before, is_name, one) (used, is_item, two) comma after tail more is held =
+  subst (λ it. LeavesOut (IsFields it) text after) (sym (then_field fields (name, item) more))
+    (so_far after (before ++ (used ++ (44 ∷ tail))) (Json-Object-pair-list-cons (Json-Object-pair-make name item) more)
+      (joined before middle after now one (used ++ (44 ∷ tail)) (joined used left after middle two (44 ∷ tail) (comma ∙ ap (λ it. 44 ∷ it) is)))
+      (more_fields name item more before used tail is_name is_item held))
+
+pub fields_end : (text now middle left rest name : List ℕ) (fields : List (List ℕ × Json)) (item : Json)
+    → FieldsSoFar text fields now → LeavesOut (IsName name) now middle → LeavesOut (IsElement item) middle left
+    → left ≡ 125 ∷ rest → LeavesOut (IsObject (fields ++ [ (name, item) ])) text rest
+fields_end text now middle left rest name fields item so_far (before, is_name, one) (used, is_item, two) brace =
+  let (whole, held, is) = so_far rest (before ++ (used ++ [ 125 ])) (Json-Object-pair-list-cons (Json-Object-pair-make name item) Json-Object-pair-list-nil)
+    (joined before middle rest now one (used ++ [ 125 ]) (joined used left rest middle two [ 125 ] brace))
+    (last_field name item before used is_name is_item) in
+  (whole, is_object _ whole
+    (subst (λ it. IsFields it whole) (sym (then_field fields (name, item) Json-Object-pair-list-nil) ∙ then_no_field (fields ++ [ (name, item) ])) held), is)
+
+pub no_fields : (text left rest : List ℕ) → LeavesOut IsSpace text left → left ≡ 125 ∷ rest → LeavesOut (IsObject []) text rest
+no_fields text left rest (blanks, is_space, all) brace =
+  (blanks ++ [ 125 ], empty_object blanks is_space, joined blanks left rest text all [ 125 ] brace)

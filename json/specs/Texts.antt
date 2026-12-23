@@ -105,3 +105,7 @@ pub data IsBody (after : List ℕ) : (meaning text : List ℕ) → Type 0 where
       → IsBody after meaning text → IsBody after (byte ∷ meaning) (byte ∷ text)
   escape_then : (code : ℕ) (escape meaning text : List ℕ) → IsEscape (text ++ after) code escape
       → IsBody after meaning text → IsBody after (utf8 code ++ meaning) (92 ∷ (escape ++ text))
+
+-- What the text after a string's first quote means, up to its last quote.
+abbrev pub IsString : (meaning text : List ℕ) → Type 0
+IsString = IsBody []

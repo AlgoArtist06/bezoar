@@ -1,0 +1,67 @@
+-- The grammar of values.
+
+from Prim.Native.Nat use ℕ
+from Rattle.json.specs.Texts use IsNumber, IsSpace, IsString
+from Rattle.json.types use
+    Json, Json-Object-pair-list, Json-Object-pair-list-cons, Json-Object-pair-list-nil, Json-Object-pair-make,
+    Json-list, Json-list-cons, Json-list-nil, Null, Number, Object, Text
+from Rattle.json.types use Bool as IsTruth, List as ListOf
+from std.Bool use false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- The name of a field: blanks, the string with its quotes, blanks and a colon.
+pub data IsName (name : List ℕ) : List ℕ → Type 0 where
+  named : (before string after : List ℕ) → IsSpace before → IsString name string → IsSpace after
+      → IsName name (before ++ (34 ∷ (string ++ (after ++ [ 58 ]))))
+
+mutual
+  -- `IsValue value text`: the text is this value, with no blanks around it.
+  pub data IsValue : Json → List ℕ → Type 0 where
+    is_null : IsValue Null [ 110, 117, 108, 108 ]
+    is_true : IsValue (IsTruth true) [ 116, 114, 117, 101 ]
+    is_false : IsValue (IsTruth false) [ 102, 97, 108, 115, 101 ]
+    is_number : (text : List ℕ) → IsNumber text → IsValue (Number text) text
+    is_text : (meaning text : List ℕ) → IsString meaning text → IsValue (Text meaning) (34 ∷ text)
+    empty_list : (blanks : List ℕ) → IsSpace blanks → IsValue (ListOf Json-list-nil) (91 ∷ (blanks ++ [ 93 ]))
+    is_list : (items : Json-list) (text : List ℕ) → IsItems items text → IsValue (ListOf items) (91 ∷ text)
+    empty_object : (blanks : List ℕ) → IsSpace blanks → IsValue (Object Json-Object-pair-list-nil) (123 ∷ (blanks ++ [ 125 ]))
+    is_object : (fields : Json-Object-pair-list) (text : List ℕ) → IsFields fields text → IsValue (Object fields) (123 ∷ text)
+
+  -- A value with blanks on both sides.
+  pub data IsElement : Json → List ℕ → Type 0 where
+    element : (value : Json) (before text after : List ℕ) → IsSpace before → IsValue value text → IsSpace after
+        → IsElement value (before ++ (text ++ after))
+
+  -- One item or more, with a comma between two and a `]` at the end.
+  pub data IsItems : Json-list → List ℕ → Type 0 where
+    last_item : (item : Json) (text : List ℕ) → IsElement item text → IsItems (Json-list-cons item Json-list-nil) (text ++ [ 93 ])
+    more_items : (item : Json) (items : Json-list) (text rest : List ℕ) → IsElement item text → IsItems items rest
+        → IsItems (Json-list-cons item items) (text ++ (44 ∷ rest))
+
+  -- One field or more, likewise, with a `}` at the end.
+  pub data IsFields : Json-Object-pair-list → List ℕ → Type 0 where
+    last_field : (name : List ℕ) (item : Json) (before text : List ℕ) → IsName name before → IsElement item text
+        → IsFields (Json-Object-pair-list-cons (Json-Object-pair-make name item) Json-Object-pair-list-nil) (before ++ (text ++ [ 125 ]))
+    more_fields : (name : List ℕ) (item : Json) (fields : Json-Object-pair-list) (before text rest : List ℕ)
+        → IsName name before → IsElement item text → IsFields fields rest
+        → IsFields (Json-Object-pair-list-cons (Json-Object-pair-make name item) fields) (before ++ (text ++ (44 ∷ rest)))
+
+-- A JSON text is one value, with blanks on both sides.
+abbrev pub IsJson : Json → List ℕ → Type 0
+IsJson = IsElement
+
+-- The items of a vector, as the contracts see a list value's own.
+abbrev pub items_of : List Json → Json-list
+items_of [] = Json-list-nil
+items_of (item ∷ items) = Json-list-cons item (items_of items)
+
+abbrev pub fields_of : List (List ℕ × Json) → Json-Object-pair-list
+fields_of [] = Json-Object-pair-list-nil
+fields_of (field ∷ fields) = Json-Object-pair-list-cons (Json-Object-pair-make field.0 field.1) (fields_of fields)
+
+-- What follows a list's `[` or an object's `{`, up to its end.
+abbrev pub IsList : List Json → List ℕ → Type 0
+IsList items text = IsValue (ListOf (items_of items)) (91 ∷ text)
+
+abbrev pub IsObject : List (List ℕ × Json) → List ℕ → Type 0
+IsObject fields text = IsValue (Object (fields_of fields)) (123 ∷ text)

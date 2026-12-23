@@ -1,0 +1,11 @@
+{
+  "name": "BezoarJsonTypes",
+  "mounts": {
+    "std": "../../../../rattle/antt/lib",
+    "native": "../../../../rattle/antt/lib/native",
+    "Rattle.json.types": "."
+  },
+  "native-extensions": [
+    "nat"
+  ]
+}

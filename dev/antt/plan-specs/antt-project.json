@@ -3,6 +3,7 @@
   "mounts": {
     "std": "../../../../rattle/antt/lib",
     "native": "../../../../rattle/antt/lib/native",
+    "Rattle.plan.specs": ".",
     "Rattle.plan.types": "../plan-types",
     "Rattle.trace.types": "../trace-types",
     "Rattle.bytes.specs": "../bytes-specs"
