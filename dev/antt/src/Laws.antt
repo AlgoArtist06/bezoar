@@ -21,8 +21,8 @@ pub shown_is_reached : (events : List Event) (i : ℕ) (cause : Cause) → Expla
 shown_is_reached events i Source (it, at, direct) = took_in i it at direct
 shown_is_reached events i (Session j) (from, it, before, reached, at_j, at_i, same) =
   later_in_session j i from it reached before at_j at_i same
-shown_is_reached events i (Through j r) (from, it, before, reached, at_j, at_i, wrote, read) =
-  passed_on j i r from it reached before at_j at_i wrote read
+shown_is_reached events i (Through j r) (from, it, name, before, reached, at_j, at_i, wrote, read) =
+  passed_on j i name from it reached before at_j at_i wrote (r, read)
 
 -- Plan: every reached item is undone or reported, and never both.
 pub nothing_is_dropped : (items : List Item) (plan : Plan) → IsSettled items plan

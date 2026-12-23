@@ -2,14 +2,17 @@
 
 #![targets("x86_64-linux")]
 
-/// One step of an agent. A file, or anything else that carries text from one step to another, has a number.
+use bytes::same;
+
+/// One step of an agent. It reads and writes files, and other things that carry text from one step to another.
+/// Each has a name, such as a file's full path.
 #[derive(Drop)]
 pub struct Event {
     pub session: usize,
     /// Whether the step took in the bad source itself.
     pub direct: bool,
-    pub reads: Vec<usize>,
-    pub writes: Vec<usize>,
+    pub reads: Vec<Vec<u8>>,
+    pub writes: Vec<Vec<u8>>,
 }
 
 /// Why an event counts as reached.
@@ -19,21 +22,21 @@ pub enum Cause {
     Source,
     /// It came later in the session of this reached event.
     Session(usize),
-    /// It took in a thing that this reached event had written: the event, then the thing.
+    /// This reached event had written something that it read: the event, then the place in `reads`.
     Through(usize, usize),
 }
 
-/// The first number that both lists hold.
+/// The first place in `reads` of a name that `writes` holds too.
 #[total]
-fn common(one: &[usize], other: &[usize]) -> Option<usize>
-    ensures { specs.IsCommon one.now other.now result }
+fn common(writes: &[Vec<u8>], reads: &[Vec<u8>]) -> Option<usize>
+    ensures { specs.IsCommon writes.now reads.now result }
 {
     let mut i = 0;
-    while i < one.len() {
+    while i < reads.len() {
         let mut j = 0;
-        while j < other.len() {
-            if one[i] == other[j] {
-                return Some(one[i]);
+        while j < writes.len() {
+            if same(&reads[i], &writes[j]) {
+                return Some(i);
             }
             j += 1;
         }

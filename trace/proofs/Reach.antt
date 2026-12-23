@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.trace.specs use
-    AllBelow, Answers, Explains, Holds, IsCommon, IsLink, Leads, Reached, by_session, by_thing, later_in_session,
+    AllBelow, Answers, Explains, Holds, IsCommon, IsLink, Leads, Reached, by_session, by_name, later_in_session,
     passed_on, took_in
 from Rattle.trace.types use Cause, Event, Session, Source, Through
 from native.List use get_elem?, length, length-append
@@ -43,8 +43,8 @@ pub how_reached : (events : List Event) (i : ℕ) → Reached events i
 how_reached events _ (took_in i it at direct) = inl (it, at, direct)
 how_reached events _ (later_in_session j i from it reached before at_j at_i same) =
   inr (j, before, reached, by_session from it at_j at_i same)
-how_reached events _ (passed_on j i r from it reached before at_j at_i wrote read) =
-  inr (j, before, reached, by_thing from it r at_j at_i wrote read)
+how_reached events _ (passed_on j i name from it reached before at_j at_i wrote read) =
+  inr (j, before, reached, by_name from it name at_j at_i wrote read)
 
 pub not_reached : (events : List Event) (i : ℕ) (it : Event) → get_elem? events i ≡ some it → it.direct ≡ false
     → ((j : ℕ) → j < i → Reached events j → ¬ Leads events j i) → ¬ Reached events i
@@ -55,15 +55,15 @@ not_reached events i it at not_direct none_leads reached = elim (how_reached eve
 
 pub not_leading : (events : List Event) (j i : ℕ) (from it : Event)
     → get_elem? events j ≡ some from → get_elem? events i ≡ some it
-    → ¬ (from.session ≡ it.session) → ((r : ℕ) → Holds from.writes r → ¬ Holds it.reads r) → ¬ Leads events j i
-not_leading events j i from it at_j at_i other_session no_thing (by_session from2 it2 at_j2 at_i2 same) =
+    → ¬ (from.session ≡ it.session) → ((name : List ℕ) → Holds from.writes name → ¬ Holds it.reads name) → ¬ Leads events j i
+not_leading events j i from it at_j at_i other_session no_name (by_session from2 it2 at_j2 at_i2 same) =
   let one : some from ≡ some from2 = sym at_j ∙ at_j2 in
   let two : some it ≡ some it2 = sym at_i ∙ at_i2 in
   other_session cc
-not_leading events j i from it at_j at_i other_session no_thing (by_thing from2 it2 r at_j2 at_i2 wrote read) =
+not_leading events j i from it at_j at_i other_session no_name (by_name from2 it2 name at_j2 at_i2 wrote read) =
   let one : from2 ≡ from = (let is : some from ≡ some from2 = sym at_j ∙ at_j2 in cc) in
   let two : it2 ≡ it = (let is : some it ≡ some it2 = sym at_i ∙ at_i2 in cc) in
-  no_thing r (wrote.0, ap (λ (e : Event). get_elem? e.writes wrote.0) (sym one) ∙ wrote.1)
+  no_name name (wrote.0, ap (λ (e : Event). get_elem? e.writes wrote.0) (sym one) ∙ wrote.1)
     (read.0, ap (λ (e : Event). get_elem? e.reads read.0) (sym two) ∙ read.1)
 
 -- What the loop over the events keeps true once it has seen the first `i` of them.
@@ -78,8 +78,8 @@ is_reached : (events : List Event) (i : ℕ) (cause : Cause) → Explains events
 is_reached events i Source (it, at, direct) = took_in i it at direct
 is_reached events i (Session j) (from, it, before, reached, at_j, at_i, same) =
   later_in_session j i from it reached before at_j at_i same
-is_reached events i (Through j r) (from, it, before, reached, at_j, at_i, wrote, read) =
-  passed_on j i r from it reached before at_j at_i wrote read
+is_reached events i (Through j r) (from, it, name, before, reached, at_j, at_i, wrote, read) =
+  passed_on j i name from it reached before at_j at_i wrote (r, read)
 
 pub starts : (events : List Event) → SoFar events 0 [] []
 starts events = record {

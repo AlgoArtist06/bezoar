@@ -7,3 +7,4 @@ edition = "2024"
 path = "../../../target/plain/trace/src/lib.rs"
 
 [dependencies]
+bytes = { path = "../bytes" }

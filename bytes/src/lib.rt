@@ -4,6 +4,23 @@
 
 use core::marker::Model;
 
+#[total]
+pub fn same(one: &[u8], other: &[u8]) -> bool
+    ensures { (result ≡ true) ↔ (one.now ≡ other.now) }
+{
+    if one.len() != other.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < one.len() {
+        if one[i] != other[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
 /// Whether `needle` stands in `text` at `at`.
 #[total]
 pub fn stands_at(needle: &[u8], text: &[u8], at: usize) -> bool

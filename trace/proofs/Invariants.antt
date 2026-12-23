@@ -6,17 +6,19 @@ from Rattle.trace.crate.given use common-given, explain-given, link-given
 from Rattle.trace.crate.proofs.Reach use SoFar
 from Rattle.trace.specs use Holds, Leads
 from native.List use get_elem?, length
+from std.List use List
 from std.Option use some
 from std.Path use ◌≡◌
 
 abbrev pub common {𝓁} : common-given {𝓁, _}
 common = record {
-  loop-i = λ now. (now.i ≤ length now.one.now)
-      × ((k x : ℕ) → k < now.i → get_elem? now.one.now k ≡ some x → ¬ Holds now.other.now x);
-  loop-i-measure = λ now. length now.one - now.i;
-  loop-j = λ now. (now.j ≤ length now.other.now)
-      × ((k x : ℕ) → k < now.j → get_elem? now.one.now now.i ≡ some x → ¬ (get_elem? now.other.now k ≡ some x));
-  loop-j-measure = λ now. length now.other - now.j;
+  loop-i = λ now. (now.i ≤ length now.reads.now)
+      × ((k : ℕ) (name : List ℕ) → k < now.i → get_elem? now.reads.now k ≡ some name → ¬ Holds now.writes.now name);
+  loop-i-measure = λ now. length now.reads - now.i;
+  loop-j = λ now. (now.j ≤ length now.writes.now)
+      × ((k : ℕ) (name : List ℕ) → k < now.j → get_elem? now.reads.now now.i ≡ some name
+        → ¬ (get_elem? now.writes.now k ≡ some name));
+  loop-j-measure = λ now. length now.writes - now.j;
 }
 
 abbrev pub link {𝓁} : link-given {𝓁, _}

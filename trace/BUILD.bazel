@@ -4,6 +4,7 @@ rattle_library(
     name = "trace",
     visibility = ["//visibility:public"],
     deps = [
+        "//bytes",
         "@rattle//library/std",
     ],
 )

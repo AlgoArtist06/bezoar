@@ -5,7 +5,6 @@ use crate::log::Logs;
 use crate::source::{How, Source};
 use bytes::Index;
 use plan::Grade;
-use std::collections::HashMap;
 use trace::{Cause, Event};
 
 #[derive(Clone, PartialEq)]
@@ -41,7 +40,6 @@ pub struct Story {
 const MAX_TEXT: usize = 4_000_000;
 
 pub fn tell(logs: &Logs, source: &Source, extra: &str) -> Story {
-    let mut numbers: HashMap<String, usize> = HashMap::new();
     let mut events: Vec<Event> = Vec::new();
     let mut entries = Vec::new();
     let mut text = extra.to_string();
@@ -54,13 +52,9 @@ pub fn tell(logs: &Logs, source: &Source, extra: &str) -> Story {
                 text.push('\n');
             }
         }
-        let mut number = |name: &String| {
-            let next = numbers.len();
-            *numbers.entry(name.clone()).or_insert(next)
-        };
-        let reads: Vec<usize> = step.reads.iter().map(&mut number).collect();
-        let mut writes: Vec<usize> = step.edits.iter().map(|edit| number(&edit.path)).collect();
-        writes.extend(step.hands_over.iter().map(&mut number));
+        let reads: Vec<Vec<u8>> = step.reads.iter().map(|name| name.as_bytes().to_vec()).collect();
+        let mut writes: Vec<Vec<u8>> = step.edits.iter().map(|edit| edit.path.as_bytes().to_vec()).collect();
+        writes.extend(step.hands_over.iter().map(|name| name.as_bytes().to_vec()));
         events.push(Event { session: step.session, direct: how.is_some(), reads, writes });
     }
     let causes = trace::explain(&events);
@@ -118,10 +112,10 @@ impl Story {
         match self.causes[step] {
             None => String::new(),
             Some(Cause::Source) => "this step took in the source itself".to_string(),
-            Some(Cause::Through(from, _)) => format!("this step read {}", handed_over(logs, from, step)),
+            Some(Cause::Through(from, place)) => format!("this step read {}", handed_over(logs, from, step, place)),
             Some(Cause::Session(first)) => {
                 let how = match self.causes[first] {
-                    Some(Cause::Through(from, _)) => format!("had read {}", handed_over(logs, from, first)),
+                    Some(Cause::Through(from, place)) => format!("had read {}", handed_over(logs, from, first, place)),
                     _ => "had taken in the source".to_string(),
                 };
                 let mut text = format!("session {} {how}", short_id(logs, step));
@@ -134,11 +128,9 @@ impl Story {
     }
 }
 
-/// What step `to` read of the things that step `from` had written, and whose it was.
-fn handed_over(logs: &Logs, from: usize, to: usize) -> String {
-    let source = &logs.steps[from];
-    let shared = logs.steps[to].reads.iter().find(|name| source.hands_over.contains(name) || source.edits.iter().any(|edit| edit.path == **name));
-    let name = shared.map(|name| crate::paths::short(name, &logs.home)).unwrap_or_default();
+/// What step `to` read at `place` in its list, and whose step `from` had written it.
+fn handed_over(logs: &Logs, from: usize, to: usize, place: usize) -> String {
+    let name = crate::paths::short(&logs.steps[to].reads[place], &logs.home);
     if name.starts_with("answer of ") || name.starts_with("prompt of ") {
         return format!("the {} of subagent {}", &name[..6], &name[10..]);
     }

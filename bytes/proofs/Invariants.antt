@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.bytes.crate.given use
-    bucket-given, find_from-given, impl-Index-new-given, impl-Index-shared-given, is_telling-given, same_piece-given,
+    bucket-given, find_from-given, impl-Index-new-given, impl-Index-shared-given, is_telling-given, same-given, same_piece-given,
     stands_at-given
 from Rattle.bytes.specs use IsIn, SharedAt, StandsAt, bucket, distinct, hash_from, is_in, piece
 from native.Bool use eqb
@@ -11,6 +11,12 @@ from native.List use drop, get_elem?, length, take
 from std.List use List
 from std.Option use some
 from std.Path use ◌≡◌
+
+abbrev pub same {𝓁} : same-given {𝓁, _}
+same = record {
+  loop-i = λ now. (now.i ≤ length now.one.now) × (take now.i now.one.now ≡ take now.i now.other.now);
+  loop-i-measure = λ now. length now.one - now.i;
+}
 
 abbrev pub stands_at {𝓁} : stands_at-given {𝓁, _}
 stands_at = record {

@@ -10,7 +10,7 @@ from std.Path use ◌≡◌
 from std.Logic use ◌↔◌
 
 -- `Holds list x` says that `x` is somewhere in `list`.
-abbrev pub Holds : List ℕ → ℕ → Type 0
+abbrev pub Holds : {A : Type 0} → List A → A → Type 0
 Holds list x = (at : ℕ) × (get_elem? list at ≡ some x)
 
 -- The source reached event `i` if that event took it in, or came later in the session of a reached event,
@@ -22,10 +22,10 @@ pub data Reached (events : List Event) : ℕ → Type 0 where
       → get_elem? events j ≡ some from → get_elem? events i ≡ some it
       → from.session ≡ it.session
       → Reached events i
-  passed_on : (j i r : ℕ) (from it : Event)
+  passed_on : (j i : ℕ) (name : List ℕ) (from it : Event)
       → Reached events j → j < i
       → get_elem? events j ≡ some from → get_elem? events i ≡ some it
-      → Holds from.writes r → Holds it.reads r
+      → Holds from.writes name → Holds it.reads name
       → Reached events i
 
 -- The reason that the tool shows for an event is a true one.
@@ -35,9 +35,9 @@ Explains events i (Session j) =
     (from : Event) × (it : Event) × (j < i) × Reached events j
     × (get_elem? events j ≡ some from) × (get_elem? events i ≡ some it) × (from.session ≡ it.session)
 Explains events i (Through j r) =
-    (from : Event) × (it : Event) × (j < i) × Reached events j
+    (from : Event) × (it : Event) × (name : List ℕ) × (j < i) × Reached events j
     × (get_elem? events j ≡ some from) × (get_elem? events i ≡ some it)
-    × Holds from.writes r × Holds it.reads r
+    × Holds from.writes name × (get_elem? it.reads r ≡ some name)
 
 -- The answer has one entry for each event. It is a true reason, or nothing, and nothing only if the source never got there.
 pub record Answers (events : List Event) (causes : List (Option Cause)) : Type 0 where
@@ -45,19 +45,19 @@ pub record Answers (events : List Event) (causes : List (Option Cause)) : Type 0
   pub is_true : (i : ℕ) (cause : Cause) → get_elem? causes i ≡ some (some cause) → Explains events i cause
   pub misses_none : (i : ℕ) → get_elem? causes i ≡ some none → ¬ Reached events i
 
--- A number that both lists hold, or nothing only if they have none in common.
-abbrev pub IsCommon : (one other : List ℕ) → Option ℕ → Type 0
-IsCommon one other none = (x : ℕ) → Holds one x → ¬ Holds other x
-IsCommon one other (some x) = Holds one x × Holds other x
+-- The place in `reads` of a name that both lists hold, or nothing only if they have none in common.
+abbrev pub IsCommon : (writes reads : List (List ℕ)) → Option ℕ → Type 0
+IsCommon writes reads none = (name : List ℕ) → Holds writes name → ¬ Holds reads name
+IsCommon writes reads (some r) = (name : List ℕ) × Holds writes name × (get_elem? reads r ≡ some name)
 
 -- How the source can come from event `j` to event `i` in one step.
 pub data Leads (events : List Event) (j i : ℕ) : Type 0 where
   by_session : (from it : Event)
       → get_elem? events j ≡ some from → get_elem? events i ≡ some it
       → from.session ≡ it.session → Leads events j i
-  by_thing : (from it : Event) (r : ℕ)
+  by_name : (from it : Event) (name : List ℕ)
       → get_elem? events j ≡ some from → get_elem? events i ≡ some it
-      → Holds from.writes r → Holds it.reads r → Leads events j i
+      → Holds from.writes name → Holds it.reads name → Leads events j i
 
 abbrev pub AllBelow : ℕ → List ℕ → Type 0
 AllBelow i hits = (j : ℕ) → Holds hits j → j < i

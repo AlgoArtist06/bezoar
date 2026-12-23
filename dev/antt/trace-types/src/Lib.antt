@@ -6,8 +6,8 @@ from std.List use List
 pub record Event : Type 0 where
   pub session : ℕ
   pub direct : Bool
-  pub reads : List ℕ
-  pub writes : List ℕ
+  pub reads : List (List ℕ)
+  pub writes : List (List ℕ)
 
 pub data Cause : Type 0 where
   Source : Cause
