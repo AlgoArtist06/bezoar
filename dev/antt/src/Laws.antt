@@ -1,6 +1,7 @@
 -- What follows from the specs. These show that the specs say what the README claims.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.json.specs use IsBody
 from Rattle.plan.specs use IsIn, IsReached, IsSettled, MayUndo
 from Rattle.trace.specs use Answers, Explains, Reached, later_in_session, passed_on, took_in
 from Rattle.trace.types use Cause, Event, Session, Source, Through

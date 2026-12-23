@@ -1,0 +1,107 @@
+-- The parts of the grammar that aren't values: blanks, numbers and strings.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use ltb
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- `text` begins with something that is `Is`, and `rest` is all that follows it.
+abbrev pub LeavesOut : (List ℕ → Type 0) → (text rest : List ℕ) → Type 0
+LeavesOut Is text rest = (used : List ℕ) × Is used × (text ≡ used ++ rest)
+
+pub data IsSpace : List ℕ → Type 0 where
+  no_space : IsSpace []
+  one_space : (byte : ℕ) (rest : List ℕ) → (byte ≡ 32) ⊎ (byte ≡ 9) ⊎ (byte ≡ 10) ⊎ (byte ≡ 13)
+      → IsSpace rest → IsSpace (byte ∷ rest)
+
+abbrev pub IsDigit : ℕ → Type 0
+IsDigit byte = (48 ≤ byte) × (byte ≤ 57)
+
+-- One digit or more.
+pub data IsDigits : List ℕ → Type 0 where
+  one_digit : (byte : ℕ) → IsDigit byte → IsDigits [ byte ]
+  more_digits : (byte : ℕ) (rest : List ℕ) → IsDigit byte → IsDigits rest → IsDigits (byte ∷ rest)
+
+-- An optional `-`. A `0`, or digits that don't start with one. Then an optional fraction and exponent.
+pub data IsSign : List ℕ → Type 0 where
+  no_sign : IsSign []
+  minus : IsSign [ 45 ]
+
+pub data IsWhole : List ℕ → Type 0 where
+  only_zero : IsWhole [ 48 ]
+  no_zero : (first : ℕ) (rest : List ℕ) → ¬ (first ≡ 48) → IsDigits (first ∷ rest) → IsWhole (first ∷ rest)
+
+pub data IsFraction : List ℕ → Type 0 where
+  no_fraction : IsFraction []
+  fraction : (digits : List ℕ) → IsDigits digits → IsFraction (46 ∷ digits)
+
+pub data IsExponent : List ℕ → Type 0 where
+  no_exponent : IsExponent []
+  exponent : (letter : ℕ) (digits : List ℕ) → (letter ≡ 101) ⊎ (letter ≡ 69) → IsDigits digits
+      → IsExponent (letter ∷ digits)
+  signed_exponent : (letter sign : ℕ) (digits : List ℕ) → (letter ≡ 101) ⊎ (letter ≡ 69) → (sign ≡ 43) ⊎ (sign ≡ 45)
+      → IsDigits digits → IsExponent (letter ∷ sign ∷ digits)
+
+abbrev pub IsNumber : List ℕ → Type 0
+IsNumber text = (sign : List ℕ) × (whole : List ℕ) × (fraction : List ℕ) × (exponent : List ℕ)
+    × IsSign sign × IsWhole whole × IsFraction fraction × IsExponent exponent
+    × (text ≡ sign ++ (whole ++ (fraction ++ exponent)))
+
+-- The digit that a letter gives in base 16.
+pub data IsHex (byte : ℕ) : ℕ → Type 0 where
+  digit : (n : ℕ) → n < 10 → byte ≡ 48 + n → IsHex byte n
+  small : (n : ℕ) → n < 6 → byte ≡ 97 + n → IsHex byte (10 + n)
+  large : (n : ℕ) → n < 6 → byte ≡ 65 + n → IsHex byte (10 + n)
+
+pub data IsHex4 (code : ℕ) : List ℕ → Type 0 where
+  hex4 : (a b c d w x y z : ℕ) → IsHex a w → IsHex b x → IsHex c y → IsHex d z
+      → code ≡ w * 4096 + x * 256 + y * 16 + z → IsHex4 code (a ∷ b ∷ c ∷ d ∷ [])
+
+-- The second half of a pair comes next.
+abbrev pub StartsLow : List ℕ → Type 0
+StartsLow rest = (low : ℕ) × (digits : List ℕ) × (more : List ℕ)
+    × (rest ≡ 92 ∷ 117 ∷ (digits ++ more)) × IsHex4 low digits × (56320 ≤ low) × (low < 57344)
+
+-- What `\u` and its digits mean, when `rest` follows them. Two halves of a pair are one character.
+-- A half that stands alone means U+FFFD.
+pub data IsUnicode (rest : List ℕ) : ℕ → List ℕ → Type 0 where
+  plain : (code : ℕ) (digits : List ℕ) → IsHex4 code digits → (code < 55296) ⊎ (57344 ≤ code) → IsUnicode rest code digits
+  pair : (high low : ℕ) (one two : List ℕ) → IsHex4 high one → IsHex4 low two
+      → 55296 ≤ high → high < 56320 → 56320 ≤ low → low < 57344
+      → IsUnicode rest (65536 + (high - 55296) * 1024 + (low - 56320)) (one ++ (92 ∷ 117 ∷ two))
+  lone_low : (code : ℕ) (digits : List ℕ) → IsHex4 code digits → 56320 ≤ code → code < 57344 → IsUnicode rest 65533 digits
+  lone_high : (code : ℕ) (digits : List ℕ) → IsHex4 code digits → 55296 ≤ code → code < 56320
+      → ¬ StartsLow rest → IsUnicode rest 65533 digits
+
+-- What a letter after a backslash means.
+pub data IsShort : ℕ → ℕ → Type 0 where
+  quote : IsShort 34 34
+  backslash : IsShort 92 92
+  slash : IsShort 47 47
+  backspace : IsShort 98 8
+  form_feed : IsShort 102 12
+  line_feed : IsShort 110 10
+  carriage_return : IsShort 114 13
+  tab : IsShort 116 9
+
+pub data IsEscape (rest : List ℕ) (code : ℕ) : List ℕ → Type 0 where
+  short : (letter : ℕ) → IsShort letter code → IsEscape rest code [ letter ]
+  unicode : (digits : List ℕ) → IsUnicode rest code digits → IsEscape rest code (117 ∷ digits)
+
+-- A character in UTF-8, from RFC 3629.
+abbrev pub utf8 : ℕ → List ℕ
+utf8 code =
+  cond (ltb code 128) [ code ]
+    (cond (ltb code 2048) [ 192 + code / 64, 128 + code % 64 ]
+      (cond (ltb code 65536) [ 224 + code / 4096, 128 + code / 64 % 64, 128 + code % 64 ]
+        [ 240 + code / 262144, 128 + code / 4096 % 64, 128 + code / 64 % 64, 128 + code % 64 ]))
+
+-- `IsBody after meaning text`: the text up to a string's last quote, and that quote. `after` follows it.
+pub data IsBody (after : List ℕ) : (meaning text : List ℕ) → Type 0 where
+  ends : IsBody after [] [ 34 ]
+  byte_then : (byte : ℕ) (meaning text : List ℕ) → 32 ≤ byte → ¬ (byte ≡ 34) → ¬ (byte ≡ 92)
+      → IsBody after meaning text → IsBody after (byte ∷ meaning) (byte ∷ text)
+  escape_then : (code : ℕ) (escape meaning text : List ℕ) → IsEscape (text ++ after) code escape
+      → IsBody after meaning text → IsBody after (utf8 code ++ meaning) (92 ∷ (escape ++ text))

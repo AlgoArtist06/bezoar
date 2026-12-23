@@ -7,6 +7,7 @@
     "Rattle.undo.types": "undo-types",
     "Rattle.plan.types": "plan-types",
     "Rattle.bytes.specs": "bytes-specs",
+    "Rattle.json.specs": "json-specs",
     "Rattle.trace.specs": "trace-specs",
     "Rattle.undo.specs": "undo-specs",
     "Rattle.plan.specs": "plan-specs"

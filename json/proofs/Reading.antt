@@ -1,0 +1,68 @@
+-- Why the loops of the reader follow the grammar. Each loop keeps a promise: whatever the rest of the text turns out to
+-- mean, what was read so far goes in front of it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.json.specs.Texts use
+    IsBody, IsDigit, IsDigits, IsEscape, IsSpace, LeavesOut, byte_then, ends, escape_then, more_digits,
+    no_space, one_digit, one_space, utf8
+from std.List use List, [], append_assoc, append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Blanks: the loop has left out `used`, which is all blanks.
+pub space_starts : (text : List ℕ) → LeavesOut IsSpace text text
+space_starts text = ([], no_space, refl)
+
+space_more : (used : List ℕ) (byte : ℕ) → IsSpace used → (byte ≡ 32) ⊎ (byte ≡ 9) ⊎ (byte ≡ 10) ⊎ (byte ≡ 13)
+    → IsSpace (used ++ [ byte ])
+space_more [] byte _ blank = one_space byte [] blank no_space
+space_more (first ∷ used) byte (one_space _ _ is rest) blank = one_space first (used ++ [ byte ]) is (space_more used byte rest blank)
+
+pub space_step : (text now rest : List ℕ) (byte : ℕ) → LeavesOut IsSpace text now → now ≡ byte ∷ rest
+    → (byte ≡ 32) ⊎ (byte ≡ 9) ⊎ (byte ≡ 10) ⊎ (byte ≡ 13) → LeavesOut IsSpace text rest
+space_step text now rest byte (used, is, all) next blank =
+  (used ++ [ byte ], space_more used byte is blank,
+    all ∙ ap (λ it. used ++ it) next ∙ sym (append_assoc used [ byte ] rest))
+
+-- Digits, likewise.
+digits_more : (used : List ℕ) (byte : ℕ) → IsDigits used → IsDigit byte → IsDigits (used ++ [ byte ])
+digits_more _ byte (one_digit first is) digit = more_digits first [ byte ] is (one_digit byte digit)
+digits_more _ byte (more_digits first rest is others) digit = more_digits first (rest ++ [ byte ]) is (digits_more rest byte others digit)
+
+pub digits_start : (text rest : List ℕ) (byte : ℕ) → text ≡ byte ∷ rest → IsDigit byte → LeavesOut IsDigits text rest
+digits_start text rest byte is digit = ([ byte ], one_digit byte digit, is)
+
+pub digits_step : (text now rest : List ℕ) (byte : ℕ) → LeavesOut IsDigits text now → now ≡ byte ∷ rest → IsDigit byte
+    → LeavesOut IsDigits text rest
+digits_step text now rest byte (used, is, all) next digit =
+  (used ++ [ byte ], digits_more used byte is digit,
+    all ∙ ap (λ it. used ++ it) next ∙ sym (append_assoc used [ byte ] rest))
+
+-- Strings: if the text that is left means `more`, then the whole text means `meaning ++ more`.
+abbrev pub SoFar : (text meaning now : List ℕ) → Type 0
+SoFar text meaning now = (after more rest : List ℕ) → now ≡ rest ++ after → IsBody after more rest
+    → (used : List ℕ) × IsBody after (meaning ++ more) used × (text ≡ used ++ after)
+
+pub string_starts : (text : List ℕ) → SoFar text [] text
+string_starts text after more rest is body = (rest, body, is)
+
+pub string_byte : (text meaning now rest : List ℕ) (byte : ℕ) → SoFar text meaning now → now ≡ byte ∷ rest
+    → 32 ≤ byte → ¬ (byte ≡ 34) → ¬ (byte ≡ 92) → SoFar text (meaning ++ [ byte ]) rest
+string_byte text meaning now rest byte so_far next big not_quote not_backslash after more left is body =
+  let whole = so_far after (byte ∷ more) (byte ∷ left) (next ∙ ap (λ it. byte ∷ it) is)
+    (byte_then byte more left big not_quote not_backslash body) in
+  (whole.0, subst (λ it. IsBody after it whole.0) (sym (append_assoc meaning [ byte ] more)) whole.1, whole.2)
+
+pub string_escape : (text meaning now rest left : List ℕ) (code : ℕ) → SoFar text meaning now → now ≡ 92 ∷ rest
+    → LeavesOut (IsEscape left code) rest left → SoFar text (meaning ++ utf8 code) left
+string_escape text meaning now rest left code so_far next (escape, is_escape, all) after more tail is body =
+  let whole = so_far after (utf8 code ++ more) (92 ∷ (escape ++ tail))
+    (next ∙ ap (λ it. 92 ∷ it) (all ∙ ap (λ it. escape ++ it) is ∙ sym (append_assoc escape tail after)))
+    (escape_then code escape more tail (subst (λ it. IsEscape it code escape) is is_escape) body) in
+  (whole.0, subst (λ it. IsBody after it whole.0) (sym (append_assoc meaning (utf8 code) more)) whole.1, whole.2)
+
+pub string_ends : (text meaning now rest : List ℕ) → SoFar text meaning now → now ≡ 34 ∷ rest
+    → LeavesOut (IsBody rest meaning) text rest
+string_ends text meaning now rest so_far next =
+  let whole = so_far rest [] [ 34 ] next ends in
+  (whole.0, subst (λ it. IsBody rest it whole.0) (append-nil meaning) whole.1, whole.2)

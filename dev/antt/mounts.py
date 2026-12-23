@@ -9,6 +9,7 @@ uses = {
     "undo-types": [],
     "plan-types": [],
     "bytes-specs": [],
+    "json-specs": [],
     "trace-specs": ["trace-types"],
     "undo-specs": ["undo-types", "bytes-specs"],
     "plan-specs": ["plan-types", "trace-types", "bytes-specs"],
