@@ -42,6 +42,7 @@ Options
   --home DIR        Read the logs below this home folder instead of yours
   --root DIR        Look for system files such as /etc/crontab below this folder
   --no-color        Print without colors
+  --                What follows is the source, even if it begins with a dash
 
 Exit status: 0 if all went well, 1 if `check` found something or an undo was incomplete, 2 for an error.";
 
@@ -89,9 +90,13 @@ fn read_options() -> Result<Options, String> {
             "--all" => all = true,
             "--yes" => yes = true,
             "--no-color" => color = false,
+            // What comes after it is the source, even if it begins with a dash.
+            "--" => words.extend(args.by_ref()),
             "--help" | "-h" => words.insert(0, "help".to_string()),
             "--version" | "-V" => words.insert(0, "version".to_string()),
-            option if option.starts_with("--") => return Err(format!("there is no option {option}")),
+            option if option.starts_with("--") => {
+                return Err(format!("there is no option {}. If it's part of the source, write `--` before the source", visible(option)));
+            }
             _ => words.push(arg),
         }
     }
@@ -330,9 +335,11 @@ fn print_deeds(options: &Options, logs: &Logs, story: &Story) {
     }
 }
 
+/// The source as an argument for a shell.
 fn quoted(text: &str) -> String {
+    let start = if text.starts_with('-') { "-- " } else { "" };
     let is_plain = text.chars().all(|c| c.is_ascii_alphanumeric() || "/.:-_@~=+%".contains(c));
-    if is_plain { text.to_string() } else { format!("'{}'", visible(text).replace('\'', "'\\''")) }
+    if is_plain { format!("{start}{text}") } else { format!("{start}'{}'", visible(text).replace('\'', "'\\''")) }
 }
 
 fn nothing_found(options: &Options, logs: &Logs) {
@@ -398,7 +405,7 @@ fn trace(options: &Options, source: &Source, logs: &Logs, story: &Story) {
     if !copied.is_empty() {
         println!("Next: bezoar undo {subject}     shows how the copied items would be undone");
     } else if !later.is_empty() {
-        println!("Next: bezoar undo {subject} --item {}     shows how that item would be undone", later[0] + 1);
+        println!("Next: bezoar undo --item {} {subject}     shows how that item would be undone", later[0] + 1);
     }
     println!("      bezoar check {subject}    looks for places where it could come back");
 }
@@ -595,7 +602,7 @@ fn undo_items(options: &Options, source: &Source, logs: &mut Logs, story: &Story
         let picked: Vec<String> = options.items.iter().map(|n| n.to_string()).collect();
         let extra = if !picked.is_empty() { format!(" --item {}", picked.join(",")) } else if options.all { " --all".to_string() } else { String::new() };
         println!();
-        println!("Nothing has changed yet. To do it: bezoar undo {subject}{extra} --yes");
+        println!("Nothing has changed yet. To do it: bezoar undo --yes{extra} {subject}");
         return Ok(true);
     }
     let done = repair::apply(&options.home, &source.shown, &changing).map_err(|error| format!("can't save the backup, so nothing was changed: {error}"))?;
@@ -643,7 +650,7 @@ fn run() -> Result<bool, String> {
         }
         return Err(format!("name a source, as in `bezoar {} https://bad.example`", options.command));
     }
-    let source = Source::read(&options.subject, &options.folder, &options.home);
+    let source = Source::read(&options.subject, &options.folder, &options.home, &|path: &str| fs::symlink_metadata(path).is_ok());
     if let Some(problem) = source.problem() {
         return Err(format!("`{}` {problem}", visible(&source.shown)));
     }

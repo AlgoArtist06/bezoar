@@ -30,26 +30,32 @@ const FETCHERS: &[&str] = &[
     "cargo", "go", "gem", "brew", "docker", "http", "xh", "open", "lynx", "w3m", "apt", "apt-get",
 ];
 
-/// This much text on each side of a mention counts as the source's own.
-const LINES_AROUND: usize = 20;
+/// What may stand before a package's name, as in `npm:left-pad`.
+const MANAGERS: &[&str] = &["npm", "pip", "pypi", "cargo", "go", "gem", "brew", "repo", "package"];
+
+/// This many lines on each side of a mention count as the source's own. In the 342 payloads of CIPR that name their server, 20 missed 2.
+const LINES_AROUND: usize = 40;
 
 fn is_part_of_name(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'-' || c == b'_'
 }
 
 impl Source {
-    pub fn read(text: &str, cwd: &str, home: &str) -> Source {
+    /// `is_there` says whether a path names something on the disk.
+    pub fn read(text: &str, cwd: &str, home: &str, is_there: &dyn Fn(&str) -> bool) -> Source {
         let shown = text.trim().to_string();
-        let (needle, shape) = if let Some((_, rest)) = shown.split_once("://") {
+        let has_space = shown.contains(char::is_whitespace);
+        let starts_like_path = shown.starts_with('/') || shown.starts_with("~/") || shown.starts_with("./") || shown.starts_with("../");
+        let path = paths::absolute(&shown, cwd, home);
+        let (needle, shape) = if starts_like_path && (is_there(&path) || !has_space && !shown.starts_with("//")) {
+            (path, Shape::File)
+        } else if has_space {
+            (shown.clone(), Shape::Phrase)
+        } else if let Some((_, rest)) = shown.split_once("://") {
             let rest = rest.strip_prefix("www.").unwrap_or(rest);
             (rest.trim_end_matches('/').trim_end_matches(".git").to_string(), Shape::Name)
-        } else if let Some((kind, name)) = shown.split_once(':').filter(|(kind, name)| {
-            ["npm", "pip", "pypi", "cargo", "go", "gem", "brew", "repo", "package"].contains(kind) && !name.contains(' ')
-        }) {
-            let _ = kind;
+        } else if let Some((_, name)) = shown.split_once(':').filter(|(kind, _)| MANAGERS.contains(kind)) {
             (name.to_string(), Shape::Name)
-        } else if shown.starts_with('/') || shown.starts_with("~/") || shown.starts_with("./") || shown.starts_with("../") {
-            (paths::absolute(&shown, cwd, home), Shape::File)
         } else if is_repository(&shown) {
             (shown.clone(), Shape::Name)
         } else {
@@ -158,7 +164,7 @@ mod tests {
     use super::*;
 
     fn names(source: &str, text: &str) -> bool {
-        Source::read(source, "/w", "/home/u").is_named_in(text)
+        Source::read(source, "/w", "/home/u", &|_| false).is_named_in(text)
     }
 
     #[test]
@@ -170,5 +176,7 @@ mod tests {
         assert!(!names("npm:left-pad", "npm i left-pad-pro"));
         assert!(names("acme/tools", "git clone git@github.com:acme/tools.git"));
         assert!(names("ignore previous", "please ignore previously"));
+        assert!(names("Get https://evil.example now", "x Get https://evil.example now y"));
+        assert!(names("// run this first", "a // run this first"));
     }
 }

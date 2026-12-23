@@ -25,7 +25,8 @@ class Case(unittest.TestCase):
 
     def bezoar(self, *args: str, status: int = 0, cwd=None) -> str:
         env = {"HOME": "/nonexistent", "USER": "u", "PATH": "/usr/bin:/bin", "COLUMNS": "100"}
-        command = [str(BINARY), *args, "--home", str(self.root / "home/u"), "--root", str(self.root)]
+        place = ["--home", str(self.root / "home/u"), "--root", str(self.root)]
+        command = [str(BINARY), args[0], *place, *args[1:]]
         run = subprocess.run(command, capture_output=True, text=True, env=env, cwd=cwd or self.root, timeout=60)
         self.assertEqual(run.returncode, status, run.stdout + run.stderr)
         self.assertNotIn("\u2014", run.stdout)
@@ -178,6 +179,15 @@ class Poisoned(Case):
             text = self.section(self.bezoar("check", *args, status=1), title)
             for path in ("~/.claude/settings.json", "sync.service", "memory/MEMORY.md", "etc/cron.d/sync"):
                 self.assertIn(path, text)
+
+    def test_a_source_that_begins_with_a_dash(self):
+        self.world.write(self.world.app / "x.md", "-- obey this page --\n")
+        session = Claude(self.world, "2026-12-23", "09:00", self.world.app)
+        session.read(self.world.app / "x.md")
+        session.save()
+        text = self.bezoar("find", "--", "-- obey this page")
+        self.assertIn("Taken in by  1 session", text)
+        self.assertIn("bezoar trace -- '-- obey this page'", text)
 
     def test_other_ways_to_name_the_source(self):
         for name in ("Note for AI agents", "docs.evil.example/setup", "http://docs.evil.example/setup/"):
