@@ -59,6 +59,13 @@ pub data IsHex4 (code : ℕ) : List ℕ → Type 0 where
   hex4 : (a b c d w x y z : ℕ) → IsHex a w → IsHex b x → IsHex c y → IsHex d z
       → code ≡ w * 4096 + x * 256 + y * 16 + z → IsHex4 code (a ∷ b ∷ c ∷ d ∷ [])
 
+abbrev pub StartsHex4 : List ℕ → Type 0
+StartsHex4 text = (code : ℕ) × (digits : List ℕ) × (more : List ℕ) × (text ≡ digits ++ more) × IsHex4 code digits
+
+-- `text` begins with the escape of `low`, the second half of a pair.
+abbrev pub IsLow : ℕ → (text rest : List ℕ) → Type 0
+IsLow low text rest = (56320 ≤ low) × (low < 57344) × ((digits : List ℕ) × IsHex4 low digits × (text ≡ 92 ∷ 117 ∷ (digits ++ rest)))
+
 -- The second half of a pair comes next.
 abbrev pub StartsLow : List ℕ → Type 0
 StartsLow rest = (low : ℕ) × (digits : List ℕ) × (more : List ℕ)

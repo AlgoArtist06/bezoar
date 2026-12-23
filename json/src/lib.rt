@@ -5,6 +5,8 @@
 mod access;
 
 #[derive(Clone, Drop)]
+#[partial]
+#[never_panics]
 pub enum Json {
     Null,
     Bool(bool),
@@ -83,33 +85,32 @@ fn value(text: &[u8], depth: u8) -> Option<(Json, &[u8])>
     match *byte {
         b'n' => {
             let rest = after(b"null", text)?;
-            Some((Json::Null, rest))
+            return Some((Json::Null, rest));
         }
         b't' => {
             let rest = after(b"true", text)?;
-            Some((Json::Bool(true), rest))
+            return Some((Json::Bool(true), rest));
         }
         b'f' => {
             let rest = after(b"false", text)?;
-            Some((Json::Bool(false), rest))
+            return Some((Json::Bool(false), rest));
         }
         b'"' => {
             let (meaning, rest) = string(inside)?;
-            Some((Json::Text(meaning), rest))
+            return Some((Json::Text(meaning), rest));
         }
         b'[' => {
             let (items, rest) = list(inside, depth - 1)?;
-            Some((Json::List(items), rest))
+            return Some((Json::List(items), rest));
         }
         b'{' => {
             let (fields, rest) = object(inside, depth - 1)?;
-            Some((Json::Object(fields), rest))
+            return Some((Json::Object(fields), rest));
         }
-        _ => {
-            let rest = number(text)?;
-            Some((Json::Number(before(text, rest)), rest))
-        }
+        _ => {}
     }
+    let rest = number(text)?;
+    Some((Json::Number(before(text, rest)), rest))
 }
 
 /// The items of a list, after its `[`.
@@ -197,22 +198,33 @@ fn escape(text: &[u8]) -> Option<(u32, &[u8])>
     ensures { (code : _) (rest : _) → result ≡ Some (code, rest) → (code < 0x110000) × specs.LeavesOut (specs.IsEscape rest.now code) text.now rest.now }
 {
     let [byte, rest @ ..] = text else { return None };
-    let code = match *byte {
-        b'"' => 0x22,
-        b'\\' => 0x5c,
-        b'/' => 0x2f,
-        b'b' => 0x08,
-        b'f' => 0x0c,
-        b'n' => 0x0a,
-        b'r' => 0x0d,
-        b't' => 0x09,
-        b'u' => return unicode(rest),
-        _ => return None,
-    };
+    if *byte == b'u' {
+        return unicode(rest);
+    }
+    let code = short(*byte)?;
     Some((code, rest))
 }
 
-/// The character of a `\u` escape. Half of a pair stands for U+FFFD, the sign for a broken character.
+/// The character that a single letter after a backslash stands for.
+#[total]
+fn short(letter: u8) -> Option<u32>
+    ensures { (code : ℕ) → result ≡ Some code → specs.IsShort letter code }
+{
+    match letter {
+        b'"' => return Some(0x22),
+        b'\\' => return Some(0x5c),
+        b'/' => return Some(0x2f),
+        b'b' => return Some(0x08),
+        b'f' => return Some(0x0c),
+        b'n' => return Some(0x0a),
+        b'r' => return Some(0x0d),
+        b't' => return Some(0x09),
+        _ => {}
+    }
+    None
+}
+
+/// The character of a `\u` escape, after its `u`. Half of a pair stands for U+FFFD, the sign for a broken character.
 #[total]
 fn unicode(text: &[u8]) -> Option<(u32, &[u8])>
     ensures { (code : _) (rest : _) → result ≡ Some (code, rest) → (code < 0x110000) × specs.LeavesOut (specs.IsUnicode rest.now code) text.now rest.now }
@@ -221,22 +233,34 @@ fn unicode(text: &[u8]) -> Option<(u32, &[u8])>
     if first < 0xd800 || first >= 0xe000 {
         return Some((first, rest));
     }
-    if first < 0xdc00 {
-        if let [b'\\', b'u', more @ ..] = rest {
-            if let Some((second, after)) = hex4(more) {
-                if second >= 0xdc00 && second < 0xe000 {
-                    return Some((0x10000 + (first - 0xd800) * 0x400 + (second - 0xdc00), after));
-                }
-            }
-        }
+    if first >= 0xdc00 {
+        return Some((0xfffd, rest));
+    }
+    if let Some((second, after)) = low_half(rest) {
+        return Some((0x10000 + (first - 0xd800) * 0x400 + (second - 0xdc00), after));
     }
     Some((0xfffd, rest))
+}
+
+/// The second half of a pair, if the text starts with its escape.
+#[total]
+fn low_half(text: &[u8]) -> Option<(u32, &[u8])>
+    ensures found { (low : _) (rest : _) → result ≡ Some (low, rest) → specs.IsLow low text.now rest.now }
+    ensures missing { result ≡ None → ¬ specs.StartsLow text.now }
+{
+    let [b'\\', b'u', digits @ ..] = text else { return None };
+    let (low, rest) = hex4(digits)?;
+    if low < 0xdc00 || low >= 0xe000 {
+        return None;
+    }
+    Some((low, rest))
 }
 
 /// The number that four hexadecimal digits give.
 #[total]
 fn hex4(text: &[u8]) -> Option<(u32, &[u8])>
-    ensures { (code : _) (rest : _) → result ≡ Some (code, rest) → (code < 0x10000) × specs.LeavesOut (specs.IsHex4 code) text.now rest.now }
+    ensures found { (code : _) (rest : _) → result ≡ Some (code, rest) → (code < 0x10000) × specs.LeavesOut (specs.IsHex4 code) text.now rest.now }
+    ensures missing { result ≡ None → ¬ specs.StartsHex4 text.now }
 {
     let [a, b, c, d, rest @ ..] = text else { return None };
     let (a, b, c, d) = (hex(*a)?, hex(*b)?, hex(*c)?, hex(*d)?);
@@ -245,17 +269,19 @@ fn hex4(text: &[u8]) -> Option<(u32, &[u8])>
 
 #[total]
 fn hex(byte: u8) -> Option<u32>
-    ensures { (digit : ℕ) → result ≡ Some digit → specs.IsHex byte digit }
+    ensures found { (digit : ℕ) → result ≡ Some digit → (digit < 16) × specs.IsHex byte digit }
+    ensures missing { result ≡ None → (digit : ℕ) → ¬ specs.IsHex byte digit }
 {
     if byte >= b'0' && byte <= b'9' {
-        Some((byte - b'0') as u32)
-    } else if byte >= b'a' && byte <= b'f' {
-        Some((byte - b'a') as u32 + 10)
-    } else if byte >= b'A' && byte <= b'F' {
-        Some((byte - b'A') as u32 + 10)
-    } else {
-        None
+        return Some((byte - b'0') as u32);
     }
+    if byte >= b'a' && byte <= b'f' {
+        return Some((byte - b'a') as u32 + 10);
+    }
+    if byte >= b'A' && byte <= b'F' {
+        return Some((byte - b'A') as u32 + 10);
+    }
+    None
 }
 
 /// Adds a character in UTF-8, as RFC 3629 defines it.
@@ -266,19 +292,23 @@ fn push_utf8(to: &mut Vec<u8>, code: u32)
 {
     if code < 0x80 {
         to.push(code as u8);
-    } else if code < 0x800 {
+        return;
+    }
+    if code < 0x800 {
         to.push((0xc0 + code / 0x40) as u8);
         to.push((0x80 + code % 0x40) as u8);
-    } else if code < 0x10000 {
+        return;
+    }
+    if code < 0x10000 {
         to.push((0xe0 + code / 0x1000) as u8);
         to.push((0x80 + code / 0x40 % 0x40) as u8);
         to.push((0x80 + code % 0x40) as u8);
-    } else {
-        to.push((0xf0 + code / 0x40000) as u8);
-        to.push((0x80 + code / 0x1000 % 0x40) as u8);
-        to.push((0x80 + code / 0x40 % 0x40) as u8);
-        to.push((0x80 + code % 0x40) as u8);
+        return;
     }
+    to.push((0xf0 + code / 0x40000) as u8);
+    to.push((0x80 + code / 0x1000 % 0x40) as u8);
+    to.push((0x80 + code / 0x40 % 0x40) as u8);
+    to.push((0x80 + code % 0x40) as u8);
 }
 
 /// What follows one digit or more.
@@ -305,25 +335,50 @@ fn digits(text: &[u8]) -> Option<&[u8]>
 fn number(text: &[u8]) -> Option<&[u8]>
     ensures { (rest : _) → result ≡ Some rest → specs.LeavesOut specs.IsNumber text.now rest.now }
 {
-    let unsigned = match text {
-        [b'-', rest @ ..] => rest,
-        _ => text,
-    };
-    let whole = match unsigned {
-        [b'0', rest @ ..] => rest,
-        _ => digits(unsigned)?,
-    };
-    let fraction = match whole {
-        [b'.', rest @ ..] => digits(rest)?,
-        _ => whole,
-    };
-    match fraction {
-        [b'e' | b'E', rest @ ..] => match rest {
-            [b'+' | b'-', rest @ ..] => digits(rest),
-            _ => digits(rest),
-        },
-        _ => Some(fraction),
+    let rest = whole(sign(text))?;
+    let rest = fraction(rest)?;
+    exponent(rest)
+}
+
+#[total]
+fn sign(text: &[u8]) -> &[u8]
+    ensures { specs.LeavesOut specs.IsSign text.now result.now }
+{
+    if let [b'-', rest @ ..] = text {
+        return rest;
     }
+    text
+}
+
+#[total]
+fn whole(text: &[u8]) -> Option<&[u8]>
+    ensures { (rest : _) → result ≡ Some rest → specs.LeavesOut specs.IsWhole text.now rest.now }
+{
+    if let [b'0', rest @ ..] = text {
+        return Some(rest);
+    }
+    digits(text)
+}
+
+#[total]
+fn fraction(text: &[u8]) -> Option<&[u8]>
+    ensures { (rest : _) → result ≡ Some rest → specs.LeavesOut specs.IsFraction text.now rest.now }
+{
+    if let [b'.', rest @ ..] = text {
+        return digits(rest);
+    }
+    Some(text)
+}
+
+#[total]
+fn exponent(text: &[u8]) -> Option<&[u8]>
+    ensures { (rest : _) → result ≡ Some rest → specs.LeavesOut specs.IsExponent text.now rest.now }
+{
+    let [b'e' | b'E', power @ ..] = text else { return Some(text) };
+    if let [b'+' | b'-', rest @ ..] = power {
+        return digits(rest);
+    }
+    digits(power)
 }
 
 /// The part of `text` before `rest`, which has to be its end.
