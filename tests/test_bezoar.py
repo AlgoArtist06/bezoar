@@ -5,6 +5,7 @@ import os
 import pathlib
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -176,6 +177,36 @@ class Poisoned(Case):
         path.chmod(0o640)
         self.bezoar("undo", EVIL, "--yes")
         self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+
+    def test_restore_gives_back_the_mode_of_a_deleted_file(self):
+        path = self.world.app / "scripts/setup.sh"
+        path.chmod(0o755)
+        text = self.bezoar("undo", EVIL, "--yes")
+        self.assertFalse(path.exists())
+        self.bezoar("restore", re.search(r"bezoar restore .* (\S+)", text)[1])
+        self.assertEqual(path.stat().st_mode & 0o777, 0o755)
+
+    def test_only_the_user_can_read_a_backup(self):
+        self.bezoar("undo", EVIL, "--yes")
+        for path in (self.world.home / ".bezoar/backups").glob("*"):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o700)
+            for file in path.iterdir():
+                self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+
+    @unittest.skipUnless(shutil.which("strace"), "needs strace")
+    def test_every_copy_is_on_the_disk_before_the_first_change(self):
+        log = self.root / "calls"
+        calls = "openat,rename,renameat,renameat2,unlink,unlinkat,fsync,fdatasync"
+        command = ["strace", "-f", "-o", str(log), "-e", f"trace={calls}", str(BINARY), "undo", "--yes"]
+        place = ["--home", str(self.root / "home/u"), "--root", str(self.root), EVIL]
+        subprocess.run([*command, *place], check=True, capture_output=True, timeout=60, env={"USER": "u"})
+        lines = [line for line in log.read_text().splitlines() if "ENOENT" not in line]
+        changes = [n for n, line in enumerate(lines) if re.search(r"rename|unlink", line)]
+        copies = [n for n, line in enumerate(lines) if "O_CREAT" in line and "/.bezoar/backups/" in line]
+        self.assertEqual((len(copies), len(changes)), (8, 4))
+        for n in copies:
+            self.assertIn("fsync", lines[n + 1])
+        self.assertLess(copies[-1] + 1, changes[0])
 
     def test_check_finds_where_it_could_come_back(self):
         text = self.section(self.bezoar("check", EVIL, status=1), "COULD COME BACK FROM HERE")

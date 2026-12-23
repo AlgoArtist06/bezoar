@@ -6,6 +6,7 @@ use crate::story::{Story, What};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use undo::{Change, Outcome, Side, Step};
 
 pub struct FilePlan {
@@ -109,24 +110,44 @@ fn stamp() -> String {
     format!("{year:04}{month:02}{day:02}-{:02}{:02}{:02}", time / 3_600, time / 60 % 60, time % 60)
 }
 
+/// Only the user can read the new file, since it may hold a copy of a private one.
 fn write_new(path: &str, bytes: &[u8]) -> io::Result<()> {
-    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
     file.write_all(bytes)?;
     file.sync_all()
 }
 
+/// Makes the names in a folder last through a power cut. Some file systems don't allow this, and then it does nothing.
+fn sync_folder(folder: &str) {
+    if let Ok(folder) = fs::File::open(folder) {
+        let _ = folder.sync_all();
+    }
+}
+
+/// The mode that a file gets if nothing is known of an earlier one.
+const USUAL_MODE: u32 = 0o644;
+
+fn mode_of(path: &str) -> Option<u32> {
+    fs::metadata(path).ok().map(|data| data.permissions().mode() & 0o7777)
+}
+
 /// Puts the bytes in the file's place in one step, so that a crash leaves either the old file or the new one.
-fn put(path: &str, bytes: Option<&[u8]>) -> io::Result<()> {
-    let Some(bytes) = bytes else { return fs::remove_file(path) };
+/// A file that is there keeps its mode, and another one gets `mode`.
+fn put(path: &str, bytes: Option<&[u8]>, mode: u32) -> io::Result<()> {
+    let Some(bytes) = bytes else {
+        fs::remove_file(path)?;
+        sync_folder(paths::parent(path));
+        return Ok(());
+    };
     let beside = format!("{}/.{}.bezoar-new", paths::parent(path), paths::name(path));
     if fs::symlink_metadata(&beside).is_ok() {
         fs::remove_file(&beside)?;
     }
     write_new(&beside, bytes)?;
-    if let Ok(data) = fs::metadata(path) {
-        fs::set_permissions(&beside, data.permissions())?;
-    }
-    fs::rename(&beside, path)
+    fs::set_permissions(&beside, fs::Permissions::from_mode(mode_of(path).unwrap_or(mode)))?;
+    fs::rename(&beside, path)?;
+    sync_folder(paths::parent(path));
+    Ok(())
 }
 
 fn state(bytes: &Option<Vec<u8>>) -> &'static str {
@@ -158,6 +179,7 @@ pub fn apply(home: &str, source: &str, plans: &[&FilePlan]) -> io::Result<Done> 
         id = format!("{first}-{n}");
         folder = format!("{}/{id}", backups(home));
     }
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700))?;
     let mut list = format!("bezoar 1\n{}\n", crate::screen::one_line(source, 200));
     for (n, plan) in plans.iter().enumerate() {
         if let Some(bytes) = &plan.now {
@@ -166,14 +188,17 @@ pub fn apply(home: &str, source: &str, plans: &[&FilePlan]) -> io::Result<Done> 
         if let Some(bytes) = &plan.then {
             write_new(&format!("{folder}/{n}.after"), bytes)?;
         }
-        list.push_str(&format!("{n} {} {} {}\n", state(&plan.now), state(&plan.then), plan.path));
+        let mode = mode_of(&plan.path).unwrap_or(USUAL_MODE);
+        list.push_str(&format!("{n} {} {} {mode:o} {}\n", state(&plan.now), state(&plan.then), plan.path));
     }
     write_new(&format!("{folder}/list"), list.as_bytes())?;
+    sync_folder(&folder);
+    sync_folder(&backups(home));
 
     let mut done = Done { id, written: Vec::new(), failed: Vec::new() };
     for plan in plans {
         let result = match look(&plan.path) {
-            Ok(now) if now == plan.now => put(&plan.path, plan.then.as_deref()).map_err(|error| error.to_string()),
+            Ok(now) if now == plan.now => put(&plan.path, plan.then.as_deref(), USUAL_MODE).map_err(|error| error.to_string()),
             Ok(_) => Err("changed while bezoar was working, so it was left alone".to_string()),
             Err(problem) => Err(problem),
         };
@@ -199,10 +224,11 @@ pub fn restore(home: &str, id: &str) -> Result<Done, String> {
     lines.next();
     let mut done = Done { id: id.to_string(), written: Vec::new(), failed: Vec::new() };
     for line in lines {
-        let mut parts = line.splitn(4, ' ');
-        let (Some(n), Some(before), Some(after), Some(path)) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+        let parts: Vec<&str> = line.splitn(5, ' ').collect();
+        let &[n, before, after, mode, path] = parts.as_slice() else {
             return Err(format!("the backup {id} is damaged"));
         };
+        let mode = u32::from_str_radix(mode, 8).unwrap_or(USUAL_MODE);
         let saved = |kind: &str, state: &str| -> Result<Option<Vec<u8>>, String> {
             if state == "none" {
                 return Ok(None);
@@ -213,7 +239,7 @@ pub fn restore(home: &str, id: &str) -> Result<Done, String> {
             let (before, after) = (saved("before", before)?, saved("after", after)?);
             match undo::next_step(&before, &after, &look(path)?) {
                 Step::Nothing => Ok(()),
-                Step::PutBack => put(path, before.as_deref()).map_err(|error| error.to_string()),
+                Step::PutBack => put(path, before.as_deref(), mode).map_err(|error| error.to_string()),
                 Step::Refuse => Err("was edited after the undo, so it was left alone".to_string()),
             }
         })();
