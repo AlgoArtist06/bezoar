@@ -1,0 +1,66 @@
+-- How the parts of a number, an escape and a value fit together.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.json.specs.Texts use
+    IsBody, IsDigits, IsEscape, IsExponent, IsFraction, IsHex4, IsNumber, IsShort, IsSign, IsSpace, IsString, IsUnicode,
+    IsWhole, LeavesOut, StartsLow, more_digits, no_zero, one_digit, short, unicode
+from Rattle.json.specs.Values use IsElement, IsName, IsValue, element, is_text, named
+from Rattle.json.types use Json, Text
+from native.List use length, length-append, take
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Two parts, one after the other.
+pub both : (text now rest one two : List ℕ) → text ≡ one ++ now → now ≡ two ++ rest → text ≡ (one ++ two) ++ rest
+both text now rest one two first second = first ∙ ap (λ it. one ++ it) second ∙ sym (append_assoc one two rest)
+
+pub whole_digits : (text rest : List ℕ) → LeavesOut IsDigits text rest → ((tail : List ℕ) → ¬ (text ≡ 48 ∷ tail)) → LeavesOut IsWhole text rest
+whole_digits text rest (_, one_digit byte is, all) not_zero =
+  ([ byte ], no_zero byte [] (λ zero_digit. not_zero rest (all ∙ ap (λ b. b ∷ rest) zero_digit)) (one_digit byte is), all)
+whole_digits text rest (_, more_digits byte others is more, all) not_zero =
+  (byte ∷ others, no_zero byte others (λ zero_digit. not_zero (others ++ rest) (all ∙ ap (λ b. b ∷ (others ++ rest)) zero_digit)) (more_digits byte others is more), all)
+
+pub number_is : (text unsigned after_whole after_fraction rest : List ℕ)
+    → LeavesOut IsSign text unsigned → LeavesOut IsWhole unsigned after_whole
+    → LeavesOut IsFraction after_whole after_fraction → LeavesOut IsExponent after_fraction rest
+    → LeavesOut IsNumber text rest
+number_is text a b c rest (sign, is_sign, one) (whole, is_whole, two) (part, is_part, three) (power, is_power, four) =
+  (sign ++ (whole ++ (part ++ power)), (sign, whole, part, power, is_sign, is_whole, is_part, is_power, refl),
+    both text a rest sign (whole ++ (part ++ power)) one
+      (both a b rest whole (part ++ power) two (both b c rest part power three four)))
+
+-- The value of a number is the text up to what follows it.
+pub used_is : (text used rest : List ℕ) → text ≡ used ++ rest → take (length used) text ≡ used
+used_is text used rest is = ap (take (length used)) is ∙ go used
+  where
+    go : (list : List ℕ) → take (length list) (list ++ rest) ≡ list
+    go [] = refl
+    go (x ∷ list) = ap (λ it. x ∷ it) (go list)
+
+pub used_length : (text used rest : List ℕ) → text ≡ used ++ rest → length used + length rest ≡ length text
+used_length text used rest is = omega (ap length is, length-append used rest)
+
+pub element_is : (text inner after rest : List ℕ) (value : Json) → LeavesOut IsSpace text inner → LeavesOut (IsValue value) inner after
+    → LeavesOut IsSpace after rest → LeavesOut (IsElement value) text rest
+element_is text inner after rest value (before, is_before, one) (used, is_value, two) (blanks, is_after, three) =
+  (before ++ (used ++ blanks), element value before used blanks is_before is_value is_after,
+    both text inner rest before (used ++ blanks) one (both inner after rest used blanks two three))
+
+pub name_is : (text quoted inside after colon rest name : List ℕ) → LeavesOut IsSpace text quoted → quoted ≡ 34 ∷ inside
+    → LeavesOut (IsString name) inside after → LeavesOut IsSpace after colon → colon ≡ 58 ∷ rest → LeavesOut (IsName name) text rest
+name_is text quoted inside after colon rest name (before, is_before, one) quote (string, is_string, two) (blanks, is_after, three) is_colon =
+  (before ++ (34 ∷ (string ++ (blanks ++ [ 58 ]))), named before string blanks is_before is_string is_after,
+    both text quoted rest before (34 ∷ (string ++ (blanks ++ [ 58 ]))) one
+      (quote ∙ ap (λ it. 34 ∷ it) (both inside after rest string (blanks ++ [ 58 ]) two (both after colon rest blanks [ 58 ] three is_colon))))
+
+pub text_is : (text inside rest meaning : List ℕ) → text ≡ 34 ∷ inside → LeavesOut (IsString meaning) inside rest
+    → LeavesOut (IsValue (Text meaning)) text rest
+text_is text inside rest meaning quote (string, is_string, all) =
+  (34 ∷ string, is_text meaning string is_string, quote ∙ ap (λ it. 34 ∷ it) all)
+
+pub short_is : (text rest : List ℕ) (letter code : ℕ) → text ≡ letter ∷ rest → IsShort letter code → LeavesOut (IsEscape rest code) text rest
+short_is text rest letter code is means = ([ letter ], short letter means, is)
+
+pub unicode_is : (text digits rest : List ℕ) (code : ℕ) → text ≡ 117 ∷ digits → LeavesOut (IsUnicode rest code) digits rest
+    → LeavesOut (IsEscape rest code) text rest
+unicode_is text digits rest code is (used, means, all) = (117 ∷ used, unicode used means, is ∙ ap (λ it. 117 ∷ it) all)
