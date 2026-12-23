@@ -160,3 +160,41 @@ pub fn take_back_all(changes: &[Change], file: Option<Vec<u8>>) -> (Option<Vec<u
     }
     (now, outcomes)
 }
+
+/// What `restore` does with one file.
+#[derive(Clone, Copy)]
+pub enum Step {
+    /// The file is already as it was before the undo.
+    Nothing,
+    /// The undo's result is still there, so the earlier bytes can go back.
+    PutBack,
+    /// Someone edited the file after the undo.
+    Refuse,
+}
+
+#[total]
+fn same_file(one: &Option<Vec<u8>>, other: &Option<Vec<u8>>) -> bool
+    ensures { (result ≡ true) ↔ (one.now ≡ other.now) }
+{
+    match one {
+        None => other.is_none(),
+        Some(text) => match other {
+            None => false,
+            Some(also) => same(text, also),
+        },
+    }
+}
+
+/// `before` and `after` are the file as it was before and after the undo, and `now` is what it is.
+#[total]
+pub fn next_step(before: &Option<Vec<u8>>, after: &Option<Vec<u8>>, now: &Option<Vec<u8>>) -> Step
+    ensures { specs.IsStep before.now after.now now.now result }
+{
+    if same_file(now, before) {
+        Step::Nothing
+    } else if same_file(now, after) {
+        Step::PutBack
+    } else {
+        Step::Refuse
+    }
+}

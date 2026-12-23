@@ -6,7 +6,7 @@ use crate::story::{Story, What};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
-use undo::{Change, Outcome, Side};
+use undo::{Change, Outcome, Side, Step};
 
 pub struct FilePlan {
     pub path: String,
@@ -211,13 +211,10 @@ pub fn restore(home: &str, id: &str) -> Result<Done, String> {
         };
         let result = (|| {
             let (before, after) = (saved("before", before)?, saved("after", after)?);
-            let now = look(path)?;
-            if now == before {
-                Ok(())
-            } else if now == after {
-                put(path, before.as_deref()).map_err(|error| error.to_string())
-            } else {
-                Err("was edited after the undo, so it was left alone".to_string())
+            match undo::next_step(&before, &after, &look(path)?) {
+                Step::Nothing => Ok(()),
+                Step::PutBack => put(path, before.as_deref()).map_err(|error| error.to_string()),
+                Step::Refuse => Err("was edited after the undo, so it was left alone".to_string()),
             }
         })();
         match result {

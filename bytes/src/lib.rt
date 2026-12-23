@@ -56,6 +56,32 @@ pub fn find_only(needle: &[u8], text: &[u8]) -> Option<usize>
     }
 }
 
+/// Whether a byte can be a part of a name: a letter, a digit, `-` or `_`.
+#[total]
+pub fn is_in_name(byte: u8) -> bool
+    ensures { result ≡ specs.in_name byte }
+{
+    (byte >= b'a' && byte <= b'z') || (byte >= b'A' && byte <= b'Z') || (byte >= b'0' && byte <= b'9') || byte == b'-' || byte == b'_'
+}
+
+/// The first place at `from` or later where `name` stands by itself, and not as a part of a longer name.
+#[total]
+pub fn find_name(name: &[u8], text: &[u8], from: usize) -> Option<usize>
+    ensures { specs.IsFirstNameFrom from name.now text.now result }
+{
+    let mut at = from;
+    'places: while let Some(place) = find_from(name, text, at) {
+        let end = place + name.len();
+        let follows_name = place > 0 && is_in_name(text[place - 1]);
+        let leads_name = end < text.len() && is_in_name(text[end]);
+        if !follows_name && !leads_name {
+            return Some(place);
+        }
+        at = place + 1;
+    }
+    None
+}
+
 /// How many different bytes the `size` bytes at `at` hold, up to `enough`.
 #[total]
 fn is_telling(text: &[u8], at: usize, size: usize) -> bool

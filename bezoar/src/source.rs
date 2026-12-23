@@ -36,10 +36,6 @@ const MANAGERS: &[&str] = &["npm", "pip", "pypi", "cargo", "go", "gem", "brew", 
 /// This many lines on each side of a mention count as the source's own. In the 342 payloads of CIPR that name their server, 20 missed 2.
 const LINES_AROUND: usize = 40;
 
-fn is_part_of_name(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || c == b'-' || c == b'_'
-}
-
 impl Source {
     /// `is_there` says whether a path names something on the disk.
     pub fn read(text: &str, cwd: &str, home: &str, is_there: &dyn Fn(&str) -> bool) -> Source {
@@ -79,17 +75,16 @@ impl Source {
 
     /// The places in `text` that name the source. A longer name that only contains it doesn't count.
     fn places(&self, text: &str) -> Vec<usize> {
-        let bytes = text.as_bytes();
-        let needle = self.needle.as_bytes();
+        let (needle, text) = (self.needle.as_bytes(), text.as_bytes());
+        let find = |from: usize| match self.shape {
+            Shape::Phrase => bytes::find_from(needle, text, from),
+            _ => bytes::find_name(needle, text, from),
+        };
         let mut found = Vec::new();
         let mut from = 0;
-        while let Some(at) = bytes::find_from(needle, bytes, from) {
+        while let Some(at) = find(from) {
+            found.push(at);
             from = at + 1;
-            let end = at + needle.len();
-            let is_whole = (at == 0 || !is_part_of_name(bytes[at - 1])) && (end == bytes.len() || !is_part_of_name(bytes[end]));
-            if self.shape == Shape::Phrase || is_whole {
-                found.push(at);
-            }
         }
         found
     }

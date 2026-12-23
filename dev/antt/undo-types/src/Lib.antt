@@ -23,3 +23,8 @@ pub data Outcome : Type 0 where
   Restored : Outcome
   TakenOut : Outcome
   Conflict : Outcome
+
+pub data Step : Type 0 where
+  Nothing : Step
+  PutBack : Step
+  Refuse : Step

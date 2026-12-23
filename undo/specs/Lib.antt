@@ -3,7 +3,8 @@
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.bytes.specs use OnlyAt
 from Rattle.undo.types use
-    Change, Conflict, Holds, Hunk, Kept, Missing, Outcome, Restored, Side, TakenOut, Unknown
+    Change, Conflict, Holds, Hunk, Kept, Missing, Nothing, Outcome, PutBack, Refuse, Restored, Side, Step, TakenOut,
+    Unknown
 from native.List use drop, length, take
 from std.Bool use false, true
 from std.List use List, [], reverse, ◌++◌, ◌∷◌
@@ -80,3 +81,14 @@ pub data TakesBackEach : List Change → (file after : File) → List Outcome �
 
 abbrev pub TakesBackAll : List Change → (file after : File) → List Outcome → Type 0
 TakesBackAll changes = TakesBackEach (reverse changes)
+
+-- A restore writes only over a file that is just as the undo left it.
+pub data IsStep (before after now : File) : Step → Type 0 where
+  nothing : now ≡ before → IsStep before after now Nothing
+  put_back : ¬ (now ≡ before) → now ≡ after → IsStep before after now PutBack
+  refuse : ¬ (now ≡ before) → ¬ (now ≡ after) → IsStep before after now Refuse
+
+-- The file after that step.
+abbrev pub stepped : (before now : File) → Step → File
+stepped before now PutBack = before
+stepped before now _ = now

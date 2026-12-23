@@ -3,7 +3,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from native.Bool use eqb, leb
 from native.List use drop, get_elem?, length, take
-from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -21,6 +21,23 @@ abbrev pub IsFirstFrom : ℕ → (needle text : List ℕ) → Option ℕ → Typ
 IsFirstFrom from needle text none = (at : ℕ) → from ≤ at → ¬ StandsAt needle text at
 IsFirstFrom from needle text (some at) =
     (from ≤ at) × StandsAt needle text at × ((i : ℕ) → from ≤ i → i < at → ¬ StandsAt needle text i)
+
+-- A letter, a digit, `-` or `_`.
+abbrev pub in_name : ℕ → Bool
+in_name byte = (((leb 97 byte && leb byte 122) || (leb 65 byte && leb byte 90)) || (leb 48 byte && leb byte 57))
+    || (eqb byte 45 || eqb byte 95)
+
+-- `name` stands at `at`, and neither the byte before it nor the one after it makes it a part of a longer name.
+pub record StandsAlone (name text : List ℕ) (at : ℕ) : Type 0 where
+  pub stands : StandsAt name text at
+  pub before : (i byte : ℕ) → suc i ≡ at → get_elem? text i ≡ some byte → in_name byte ≡ false
+  pub after : (byte : ℕ) → get_elem? text (at + length name) ≡ some byte → in_name byte ≡ false
+
+-- The first such place at `from` or later, or nothing only if there is none.
+abbrev pub IsFirstNameFrom : ℕ → (name text : List ℕ) → Option ℕ → Type 0
+IsFirstNameFrom from name text none = (at : ℕ) → from ≤ at → ¬ StandsAlone name text at
+IsFirstNameFrom from name text (some at) =
+    (from ≤ at) × StandsAlone name text at × ((i : ℕ) → from ≤ i → i < at → ¬ StandsAlone name text i)
 
 -- `needle` stands in the text at `at` and nowhere else.
 abbrev pub OnlyAt : (needle text : List ℕ) → ℕ → Type 0

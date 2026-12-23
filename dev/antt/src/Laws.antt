@@ -6,9 +6,9 @@ from Rattle.plan.specs use IsIn, IsReached, IsSettled, MayUndo
 from Rattle.trace.specs use Answers, Explains, Reached, later_in_session, passed_on, took_in
 from Rattle.trace.types use Cause, Event, Session, Source, Through
 from Rattle.undo.specs use
-    File, IsExact, IsNow, Out, TakesBack, TakesBackAll, TakesBackEach, done, keeps, next, out_none, out_one,
+    File, IsStep, nothing, put_back, refuse, stepped, IsExact, IsNow, Out, TakesBack, TakesBackAll, TakesBackEach, done, keeps, next, out_none, out_one,
     refuses, restores, takes_out
-from Rattle.undo.types use Change, Holds, Hunk, Kept, Missing, Outcome, Restored, Side, Unknown
+from Rattle.undo.types use Step, Change, Holds, Hunk, Kept, Missing, Outcome, Restored, Side, Unknown
 from Rattle.plan.types use Item, Plan
 from native.List use get_elem?
 from std.Bool use false, true
@@ -44,7 +44,7 @@ leaves_the_rest items plan settled i not_reached =
 
 -- Undo: the log has the whole file before and after each change, and nobody else edited it. The latest change is first.
 pub data Recorded : (now : File) → List Change → (original : File) → Type 0 where
-  nothing : (file : File) → Recorded file [] file
+  no_change : (file : File) → Recorded file [] file
   one_more : (change : Change) (earlier : List Change) (now before original : File)
       → change.chosen ≡ true → IsNow change.after now → IsNow change.before before
       → Recorded before earlier original
@@ -78,7 +78,7 @@ private_one change now before _ _ chosen exact (refuses _ not_exact _) = absurd 
 -- Then taking all changes back gives the original file, byte for byte.
 pub gives_back_the_original : (changes : List Change) (now original after : File) (outcomes : List Outcome)
     → Recorded now changes original → TakesBackEach changes now after outcomes → after ≡ original
-gives_back_the_original [] now _ _ _ (nothing _) (done _) = refl
+gives_back_the_original [] now _ _ _ (no_change _) (done _) = refl
 gives_back_the_original (change ∷ earlier) now original after _
     (one_more _ _ _ before _ chosen is_after is_before rest) (next _ _ _ between _ outcome outcomes first others) =
   let same : between ≡ before =
@@ -93,3 +93,23 @@ leaves_unchosen_alone change file _ _ unchosen (keeps _) = (refl, refl)
 leaves_unchosen_alone change file _ _ unchosen (restores _ chosen _) = absurd cc
 leaves_unchosen_alone change file _ _ unchosen (takes_out _ _ _ chosen _ _ _ _) = absurd cc
 leaves_unchosen_alone change file _ _ unchosen (refuses chosen _ _) = absurd cc
+
+-- Restore: right after an undo it gives back the file from before, and a second restore changes nothing.
+pub restore_reverses_undo : (before after : File) (step : Step) → IsStep before after after step
+    → stepped before after step ≡ before
+restore_reverses_undo before after _ (nothing is) = is
+restore_reverses_undo before after _ (put_back _ _) = refl
+restore_reverses_undo before after _ (refuse _ not_after) = absurd (not_after refl)
+
+pub restore_twice : (before after : File) (step : Step) → IsStep before after before step
+    → stepped before before step ≡ before
+restore_twice before after _ (nothing _) = refl
+restore_twice before after _ (put_back other _) = absurd (other refl)
+restore_twice before after _ (refuse other _) = absurd (other refl)
+
+-- Restore: an edit that came after the undo is never lost.
+pub restore_keeps_edits : (before after now : File) (step : Step) → IsStep before after now step
+    → ¬ (now ≡ before) → ¬ (now ≡ after) → stepped before now step ≡ now
+restore_keeps_edits before after now _ (nothing is) other _ = absurd (other is)
+restore_keeps_edits before after now _ (put_back _ is) _ other = absurd (other is)
+restore_keeps_edits before after now _ (refuse _ _) _ _ = refl
