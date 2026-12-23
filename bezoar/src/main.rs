@@ -432,7 +432,7 @@ fn check(options: &Options, source: Option<&Source>, logs: &Logs, story: Option<
             if let Some(line) = source.first_line(text) {
                 let shown = text.lines().nth(line - 1).unwrap_or("").to_string();
                 reasons.push((format!("line {line} names the source"), Some(shown)));
-            } else if let Some((i, _)) = bytes::shared(text.as_bytes(), story.text.as_bytes(), plan::FRAGMENT) {
+            } else if let Some((i, _)) = story.text.shared(text.as_bytes(), plan::FRAGMENT) {
                 let line = text.as_bytes()[..i].iter().filter(|byte| **byte == b'\n').count() + 1;
                 let shown = text.lines().nth(line - 1).unwrap_or("").to_string();
                 reasons.push((format!("line {line} holds text from the source"), Some(shown)));
@@ -447,7 +447,8 @@ fn check(options: &Options, source: Option<&Source>, logs: &Logs, story: Option<
                 reasons.push((format!("item {} of the trace wrote it after the source came in", n + 1), None));
             }
         }
-        if source.is_none() {
+        // A program or an image isn't read as text by anyone.
+        if source.is_none() && !text.contains('\0') {
             for (n, line) in text.lines().enumerate() {
                 if let Some(why) = suspicious(line) {
                     reasons.push((format!("line {} {why}", n + 1), Some(line.to_string())));
@@ -461,7 +462,10 @@ fn check(options: &Options, source: Option<&Source>, logs: &Logs, story: Option<
             continue;
         }
         if hits == 0 {
-            screen.section("COULD COME BACK FROM HERE", "Clean these before you start an agent again.");
+            match source {
+                Some(_) => screen.section("COULD COME BACK FROM HERE", "Clean these before you start an agent again."),
+                None => screen.section("WORTH A LOOK", "These lines match common attack patterns. Many such lines are harmless, so read them yourself."),
+            }
         }
         hits += 1;
         println!("  {}", screen.bold(&visible(&paths::short(&place.path, &options.home))));
@@ -475,7 +479,7 @@ fn check(options: &Options, source: Option<&Source>, logs: &Logs, story: Option<
     }
     if hits == 0 {
         println!();
-        println!("{}", if source.is_some() { "None of them holds the source or its text." } else { "None of them holds a line that looks like an attack." });
+        println!("{}", if source.is_some() { "None of them holds the source or its text." } else { "None of them holds a line that matches a common attack pattern." });
     }
     if !found.closed.is_empty() {
         screen.section("COULDN'T LOOK HERE", "You may not read these, so nothing is known about them.");

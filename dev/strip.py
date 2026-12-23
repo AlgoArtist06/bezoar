@@ -16,7 +16,7 @@ def without_braces(text: str, word: str) -> str:
         while depth:
             depth += {"{": 1, "}": -1}.get(text[end], 0)
             end += 1
-        while end < len(text) and text[end] in " ;":
+        while end < len(text) and text[end] in " ;,":
             end += 1
         end += text[end : end + 1] == "\n"
         text = text[: found.start()] + text[end:]

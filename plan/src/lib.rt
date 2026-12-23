@@ -2,7 +2,7 @@
 
 #![targets("x86_64-linux")]
 
-use bytes::shared;
+use bytes::Index;
 use trace::Cause;
 
 /// How strong the evidence is that the source is behind an item.
@@ -23,8 +23,8 @@ pub const FRAGMENT: usize = 24;
 pub const SHORTEST: usize = 12;
 
 #[total]
-pub fn judge(cause: Option<Cause>, text: &[u8], source: &[u8]) -> (Grade, Option<(usize, usize)>)
-    ensures { specs.IsJudged cause text.now source.now result.0 result.1 }
+pub fn judge(cause: Option<Cause>, text: &[u8], source: &Index) -> (Grade, Option<(usize, usize)>)
+    ensures { specs.IsJudged cause text.now (types.text_of source.now) result.0 result.1 }
 {
     if cause.is_none() {
         return (Grade::Unrelated, None);
@@ -33,7 +33,7 @@ pub fn judge(cause: Option<Cause>, text: &[u8], source: &[u8]) -> (Grade, Option
         return (Grade::Afterwards, None);
     }
     let size = if text.len() < FRAGMENT { text.len() } else { FRAGMENT };
-    match shared(text, source, size) {
+    match source.shared(text, size) {
         Some(place) => (Grade::Copied, Some(place)),
         None => (Grade::Afterwards, None),
     }

@@ -82,58 +82,83 @@ fn is_telling(text: &[u8], at: usize, size: usize) -> bool
 /// A fragment counts as evidence only if it holds this many different bytes. A row of dashes doesn't.
 pub const TELLING: usize = 8;
 
-const BUCKETS: usize = 8192;
+const BUCKETS: usize = 65536;
+
+/// Fragments are found by their first bytes, this many.
+pub const START: usize = 12;
 
 #[total]
-fn bucket(text: &[u8], at: usize, size: usize) -> usize
-    requires { at + size ≤ length text.now }
-    ensures { result ≡ specs.bucket (specs.piece at size text.now) }
+fn bucket(text: &[u8], at: usize) -> usize
+    requires { at + 12 ≤ length text.now }
+    ensures { result ≡ specs.bucket (specs.piece at 12 text.now) }
 {
     let mut hash: u64 = 0;
     let mut i = 0;
-    while i < size {
-        hash = (hash * 31 + text[at + i] as u64) % 1_000_003;
+    while i < START {
+        hash = (hash * 31 + text[at + i] as u64) % 16_777_213;
         i += 1;
     }
     (hash % BUCKETS as u64) as usize
 }
 
-/// Where both texts hold the same telling fragment of `size` bytes: its place in `one` and in `other`.
-#[total]
-pub fn shared(one: &[u8], other: &[u8], size: usize) -> Option<(usize, usize)>
-    ensures { specs.IsShared size one.now other.now result }
-{
-    if size == 0 || size > one.len() || size > other.len() {
-        return None;
-    }
-    let mut buckets: Vec<Vec<usize>> = Vec::new();
-    let mut b = 0;
-    while b < BUCKETS {
-        buckets.push(Vec::new());
-        b += 1;
-    }
-    let mut j = 0;
-    while j <= other.len() - size {
-        let home = bucket(other, j, size);
-        buckets[home].push(j);
-        j += 1;
-    }
-    let mut i = 0;
-    while i <= one.len() - size {
-        if is_telling(one, i, size) {
-            let home = bucket(one, i, size);
-            let mut k = 0;
-            while k < buckets[home].len() {
-                let place = buckets[home][k];
-                if same_piece(one, i, other, place, size) {
-                    return Some((i, place));
-                }
-                k += 1;
-            }
+/// A text, with the places of its fragments sorted by their first bytes, so that many texts can be compared with it.
+#[derive(Drop)]
+pub struct Index {
+    text: Vec<u8>,
+    buckets: Vec<Vec<usize>>,
+    ghost complete: { specs.IsIndex text buckets },
+}
+
+impl Index {
+    #[total]
+    pub fn new(text: Vec<u8>) -> Index
+        ensures { specs.text_of result ≡ text }
+    {
+        let mut buckets: Vec<Vec<usize>> = Vec::new();
+        let mut b = 0;
+        while b < BUCKETS {
+            buckets.push(Vec::new());
+            b += 1;
         }
-        i += 1;
+        let mut at = 0;
+        while at < text.len() && text.len() - at >= START {
+            let home = bucket(&text, at);
+            buckets[home].push(at);
+            at += 1;
+        }
+        Index { text, buckets }
     }
-    None
+
+    /// Where `one` and the indexed text hold the same telling fragment of `size` bytes: its place in each.
+    #[total]
+    pub fn shared(&self, one: &[u8], size: usize) -> Option<(usize, usize)>
+        requires { 12 ≤ size }
+        ensures { specs.IsShared size one.now (specs.text_of self.now) result }
+    {
+        let mut i = 0;
+        while i < one.len() && one.len() - i >= size {
+            if is_telling(one, i, size) {
+                let home = bucket(one, i);
+                let mut k = 0;
+                while k < self.buckets[home].len() {
+                    let place = self.buckets[home][k];
+                    if self.text.len() - place >= size && same_piece(one, i, &self.text, place, size) {
+                        return Some((i, place));
+                    }
+                    k += 1;
+                }
+            }
+            i += 1;
+        }
+        None
+    }
+
+    #[total]
+    pub fn text(&self) -> &[u8]
+        ensures { result.now ≡ specs.text_of self.now }
+    {
+        &self.text
+    }
 }
 
 #[total]

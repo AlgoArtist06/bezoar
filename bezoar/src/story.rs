@@ -3,6 +3,7 @@
 use crate::command::Deed;
 use crate::log::{Kind, Logs};
 use crate::source::{How, Source};
+use bytes::Index;
 use plan::Grade;
 use std::collections::HashMap;
 use trace::{Cause, Event};
@@ -33,7 +34,7 @@ pub struct Story {
     pub unrelated_edits: usize,
     pub unrelated_deeds: usize,
     /// The source's own text, as far as the logs hold it.
-    pub text: String,
+    pub text: Index,
 }
 
 /// A source's text beyond this isn't compared, which keeps the time in bounds.
@@ -63,6 +64,7 @@ pub fn tell(logs: &Logs, source: &Source, extra: &str) -> Story {
         events.push(Event { session: step.session, direct: how.is_some(), reads, writes });
     }
     let causes = trace::explain(&events);
+    let text = Index::new(text.into_bytes());
 
     let mut items = Vec::new();
     let mut unrelated_edits = 0;
@@ -82,7 +84,7 @@ pub fn tell(logs: &Logs, source: &Source, extra: &str) -> Story {
         }
         for (what, added) in found {
             let added = added.trim();
-            let (grade, place) = plan::judge(causes[n], added.as_bytes(), text.as_bytes());
+            let (grade, place) = plan::judge(causes[n], added.as_bytes(), &text);
             if matches!(grade, Grade::Unrelated) {
                 match what {
                     What::File(_) => unrelated_edits += 1,
@@ -90,7 +92,7 @@ pub fn tell(logs: &Logs, source: &Source, extra: &str) -> Story {
                 }
                 continue;
             }
-            let proof = place.map(|(i, j)| whole_match(added, &text, i, j));
+            let proof = place.map(|(i, j)| whole_match(added.as_bytes(), text.text(), i, j));
             items.push(Item { step: n, what, grade, proof });
         }
     }
@@ -98,8 +100,7 @@ pub fn tell(logs: &Logs, source: &Source, extra: &str) -> Story {
 }
 
 /// The longest text around the shared fragment that both hold, for the screen.
-fn whole_match(one: &str, other: &str, i: usize, j: usize) -> String {
-    let (a, b) = (one.as_bytes(), other.as_bytes());
+fn whole_match(a: &[u8], b: &[u8], i: usize, j: usize) -> String {
     let mut before = 0;
     while before < i && before < j && a[i - 1 - before] == b[j - 1 - before] {
         before += 1;
