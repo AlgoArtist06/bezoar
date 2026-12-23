@@ -1,0 +1,68 @@
+-- Lemmas on pieces of a text, for loops that compare byte by byte.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.bytes.specs use IsIn, OnlyAt, StandsAt, bucket, distinct, hash_from, is_in, piece
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, length-append, length-drop, length-take, take
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {ℓ} {A : Type ℓ} where
+  same_place : (list : List A) (i j : ℕ) → i ≡ j → get_elem? list i ≡ get_elem? list j
+  same_place list i j is = ap (λ n. get_elem? list n) is
+
+  pub elem_drop : (n i : ℕ) (list : List A) → get_elem? (drop n list) i ≡ get_elem? list (n + i)
+  elem_drop zero i list = same_place list i (0 + i) omega
+  elem_drop (suc n) i [] = refl
+  elem_drop (suc n) i (x ∷ list) = elem_drop n i list ∙ same_place (x ∷ list) (suc (n + i)) (suc n + i) omega
+
+  pub elem_take : (n i : ℕ) (list : List A) → i < n → get_elem? (take n list) i ≡ get_elem? list i
+  elem_take zero i list below = absurd omega
+  elem_take (suc n) i [] below = refl
+  elem_take (suc n) zero (x ∷ list) below = refl
+  elem_take (suc n) (suc i) (x ∷ list) below = elem_take n i list omega
+
+  pub take_more : (i : ℕ) (list : List A) (x : A) → get_elem? list i ≡ some x → take (suc i) list ≡ take i list ++ [ x ]
+  take_more i [] x is = absurd cc
+  take_more zero (y ∷ list) x is = grind
+  take_more (suc i) (y ∷ list) x is = ap (λ rest. y ∷ rest) (take_more i list x is)
+
+pub elem_piece : (at size i : ℕ) (text : List ℕ) → i < size → get_elem? (piece at size text) i ≡ get_elem? text (at + i)
+elem_piece at size i text below = elem_take size i (drop at text) below ∙ elem_drop at i text
+
+pub piece_more : (at i : ℕ) (text : List ℕ) (x : ℕ) → get_elem? text (at + i) ≡ some x
+    → piece at (suc i) text ≡ piece at i text ++ [ x ]
+piece_more at i text x is = take_more i (drop at text) x (elem_drop at i text ∙ is)
+
+-- One byte that differs is enough for two pieces to differ.
+pub pieces_differ : (one other : List ℕ) (i : ℕ) (x y : ℕ)
+    → get_elem? one i ≡ some x → get_elem? other i ≡ some y → ¬ (x ≡ y) → ¬ (one ≡ other)
+pieces_differ one other i x y at_one at_other differ same =
+  differ (let both : some x ≡ some y = sym at_one ∙ ap (λ list. get_elem? list i) same ∙ at_other in cc)
+
+pub length_piece : (at size : ℕ) (text : List ℕ) → at + size ≤ length text → length (piece at size text) ≡ size
+length_piece at size text fits = grind (length-take, length-drop)
+
+-- The shorter piece at the same place is the start of the longer one.
+pub shorter : (at small size : ℕ) (text : List ℕ) → small ≤ size → take small (piece at size text) ≡ piece at small text
+shorter at small size text below = go small size (drop at text) below
+  where
+    go : (small size : ℕ) (list : List ℕ) → small ≤ size → take small (take size list) ≡ take small list
+    go zero size list _ = refl
+    go (suc small) zero list below = absurd omega
+    go (suc small) (suc size) [] _ = refl
+    go (suc small) (suc size) (x ∷ list) below = ap (λ rest. x ∷ rest) (go small size list omega)
+
+-- The hash of one more byte.
+pub hash_more : (hash : ℕ) (list : List ℕ) (x : ℕ) → hash_from hash (list ++ [ x ]) ≡ (hash_from hash list * 31 + x) % 16777213
+hash_more hash [] x = refl
+hash_more hash (y ∷ list) x = hash_more ((hash * 31 + y) % 16777213) list x
+
+-- Two texts that share a piece of 12 bytes or more share its bucket.
+pub same_bucket : (one other : List ℕ) (i j size : ℕ) → 12 ≤ size → piece i size one ≡ piece j size other
+    → bucket (piece i 12 one) ≡ bucket (piece j 12 other)
+same_bucket one other i j size enough same =
+  ap bucket (sym (shorter i 12 size one enough) ∙ ap (λ list. take 12 list) same ∙ shorter j 12 size other enough)

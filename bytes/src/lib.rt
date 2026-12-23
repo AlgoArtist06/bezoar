@@ -2,6 +2,8 @@
 
 #![targets("x86_64-linux")]
 
+use core::marker::Model;
+
 /// Whether `needle` stands in `text` at `at`.
 #[total]
 pub fn stands_at(needle: &[u8], text: &[u8], at: usize) -> bool
@@ -109,10 +111,16 @@ pub struct Index {
     ghost complete: { specs.IsIndex text buckets },
 }
 
+/// To a caller, an index is just its text.
+impl Model for Index {
+    ghost Value = { List ℕ };
+    ghost Index = { λ text buckets. text };
+}
+
 impl Index {
     #[total]
     pub fn new(text: Vec<u8>) -> Index
-        ensures { specs.text_of result ≡ text }
+        ensures { result ≡ text }
     {
         let mut buckets: Vec<Vec<usize>> = Vec::new();
         let mut b = 0;
@@ -133,7 +141,7 @@ impl Index {
     #[total]
     pub fn shared(&self, one: &[u8], size: usize) -> Option<(usize, usize)>
         requires { 12 ≤ size }
-        ensures { specs.IsShared size one.now (specs.text_of self.now) result }
+        ensures { specs.IsShared size one.now self.now result }
     {
         let mut i = 0;
         while i < one.len() && one.len() - i >= size {
@@ -155,7 +163,7 @@ impl Index {
 
     #[total]
     pub fn text(&self) -> &[u8]
-        ensures { result.now ≡ specs.text_of self.now }
+        ensures { result.now ≡ self.now }
     {
         &self.text
     }

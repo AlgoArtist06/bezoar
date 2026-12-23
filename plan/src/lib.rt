@@ -24,7 +24,7 @@ pub const SHORTEST: usize = 12;
 
 #[total]
 pub fn judge(cause: Option<Cause>, text: &[u8], source: &Index) -> (Grade, Option<(usize, usize)>)
-    ensures { specs.IsJudged cause text.now (types.text_of source.now) result.0 result.1 }
+    ensures { specs.IsJudged cause text.now source.now result.0 result.1 }
 {
     if cause.is_none() {
         return (Grade::Unrelated, None);

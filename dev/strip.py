@@ -25,8 +25,9 @@ def without_braces(text: str, word: str) -> str:
 
 for source in sorted(root.glob("*/src/**/*.rt")):
     text = source.read_text()
-    for word in ("requires", "ensures", "ghost", r"prove!"):
+    for word in ("requires", "ensures", r"impl Model", "ghost", r"prove!"):
         text = without_braces(text, word)
+    text = text.replace("use core::marker::Model;\n", "")
     text = re.sub(r"(?m)^[ \t]*#!?\[(total|never_panics|partial|unconfined|targets\(.*\)|derive\(Drop\))\]\n", "", text)
     target = out / source.relative_to(root).with_suffix(".rs")
     target.parent.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "bezoar",
+    o3 = True,
+    deps = [
+        "//bytes",
+        "//json",
+        "//plan",
+        "//trace",
+        "//undo",
+        "@rattle//library/std",
+    ],
+)

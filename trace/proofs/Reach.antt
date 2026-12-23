@@ -1,0 +1,155 @@
+-- Why one pass over the events, in order, finds all that the source reached.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.trace.specs use
+    AllBelow, Answers, Explains, Holds, IsCommon, IsLink, Leads, Reached, by_session, by_thing, later_in_session,
+    passed_on, took_in
+from Rattle.trace.types use Cause, Event, Session, Source, Through
+from native.List use get_elem?, length, length-append
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  pub below_length : (list : List A) (i : ℕ) (x : A) → get_elem? list i ≡ some x → i < length list
+  below_length [] i x is = absurd cc
+  below_length (y ∷ list) zero x is = omega
+  below_length (y ∷ list) (suc i) x is = omega (below_length list i x is)
+
+  pub in_front : (list : List A) (x : A) (i : ℕ) → i < length list → get_elem? (list ++ [ x ]) i ≡ get_elem? list i
+  in_front [] x i below = absurd omega
+  in_front (y ∷ list) x zero below = refl
+  in_front (y ∷ list) x (suc i) below = in_front list x i omega
+
+  pub at_end : (list : List A) (x : A) → get_elem? (list ++ [ x ]) (length list) ≡ some x
+  at_end [] x = refl
+  at_end (y ∷ list) x = at_end list x
+
+  -- An element of the longer list is an old one or the new one.
+  pub old_or_new : (list : List A) (x y : A) (i : ℕ) → get_elem? (list ++ [ x ]) i ≡ some y
+      → (get_elem? list i ≡ some y) ⊎ ((i ≡ length list) × (x ≡ y))
+  old_or_new [] x y zero is = inr (refl, cc)
+  old_or_new [] x y (suc i) is = absurd cc
+  old_or_new (z ∷ list) x y zero is = inl is
+  old_or_new (z ∷ list) x y (suc i) is =
+    elim (old_or_new list x y i is) [ inl old ↦ inl old | inr new ↦ inr (ap suc new.0, new.1) ]
+
+-- A reached event took the source in, or an earlier reached event leads to it.
+pub how_reached : (events : List Event) (i : ℕ) → Reached events i
+    → ((it : Event) × (get_elem? events i ≡ some it) × (it.direct ≡ true))
+      ⊎ ((j : ℕ) × (j < i) × Reached events j × Leads events j i)
+how_reached events _ (took_in i it at direct) = inl (it, at, direct)
+how_reached events _ (later_in_session j i from it reached before at_j at_i same) =
+  inr (j, before, reached, by_session from it at_j at_i same)
+how_reached events _ (passed_on j i r from it reached before at_j at_i wrote read) =
+  inr (j, before, reached, by_thing from it r at_j at_i wrote read)
+
+pub not_reached : (events : List Event) (i : ℕ) (it : Event) → get_elem? events i ≡ some it → it.direct ≡ false
+    → ((j : ℕ) → j < i → Reached events j → ¬ Leads events j i) → ¬ Reached events i
+not_reached events i it at not_direct none_leads reached = elim (how_reached events i reached) [
+    inl (other, at_other, direct) ↦ absurd (let same : some it ≡ some other = sym at ∙ at_other in cc)
+  | inr (j, before, reached_j, leads) ↦ absurd (none_leads j before reached_j leads)
+  ]
+
+pub not_leading : (events : List Event) (j i : ℕ) (from it : Event)
+    → get_elem? events j ≡ some from → get_elem? events i ≡ some it
+    → ¬ (from.session ≡ it.session) → ((r : ℕ) → Holds from.writes r → ¬ Holds it.reads r) → ¬ Leads events j i
+not_leading events j i from it at_j at_i other_session no_thing (by_session from2 it2 at_j2 at_i2 same) =
+  let one : some from ≡ some from2 = sym at_j ∙ at_j2 in
+  let two : some it ≡ some it2 = sym at_i ∙ at_i2 in
+  other_session cc
+not_leading events j i from it at_j at_i other_session no_thing (by_thing from2 it2 r at_j2 at_i2 wrote read) =
+  let one : from2 ≡ from = (let is : some from ≡ some from2 = sym at_j ∙ at_j2 in cc) in
+  let two : it2 ≡ it = (let is : some it ≡ some it2 = sym at_i ∙ at_i2 in cc) in
+  no_thing r (wrote.0, ap (λ (e : Event). get_elem? e.writes wrote.0) (sym one) ∙ wrote.1)
+    (read.0, ap (λ (e : Event). get_elem? e.reads read.0) (sym two) ∙ read.1)
+
+-- What the loop over the events keeps true once it has seen the first `i` of them.
+pub record SoFar (events : List Event) (i : ℕ) (causes : List (Option Cause)) (hits : List ℕ) : Type 0 where
+  pub count : length causes ≡ i
+  pub is_true : (j : ℕ) (cause : Cause) → get_elem? causes j ≡ some (some cause) → Explains events j cause
+  pub misses_none : (j : ℕ) → get_elem? causes j ≡ some none → ¬ Reached events j
+  pub hits_reached : (j : ℕ) → Holds hits j → (j < i) × Reached events j
+  pub reached_hits : (j : ℕ) → j < i → Reached events j → Holds hits j
+
+is_reached : (events : List Event) (i : ℕ) (cause : Cause) → Explains events i cause → Reached events i
+is_reached events i Source (it, at, direct) = took_in i it at direct
+is_reached events i (Session j) (from, it, before, reached, at_j, at_i, same) =
+  later_in_session j i from it reached before at_j at_i same
+is_reached events i (Through j r) (from, it, before, reached, at_j, at_i, wrote, read) =
+  passed_on j i r from it reached before at_j at_i wrote read
+
+pub starts : (events : List Event) → SoFar events 0 [] []
+starts events = record {
+  count = refl;
+  is_true = λ j cause is. absurd cc;
+  misses_none = λ j is. absurd cc;
+  hits_reached = λ j (at, is). absurd cc;
+  reached_hits = λ j below. absurd omega;
+}
+
+-- The next event has a reason, so it becomes a hit.
+pub adds_hit : (events : List Event) (i : ℕ) (causes : List (Option Cause)) (hits : List ℕ) (cause : Cause)
+    → SoFar events i causes hits → Explains events i cause
+    → SoFar events (suc i) (causes ++ [ some cause ]) (hits ++ [ i ])
+adds_hit events i causes hits cause known explains = record {
+  count = omega (length-append causes [ some cause ], known.count);
+  is_true = λ j other is. elim (old_or_new causes (some cause) (some other) j is) [
+      inl old ↦ known.is_true j other old
+    | inr (at, same) ↦
+        let here : i ≡ j = sym known.count ∙ sym at in
+        let that : cause ≡ other = cc in
+        coe 0 1 (k. Explains events (here k) (that k)) explains
+    ];
+  misses_none = λ j is. elim (old_or_new causes (some cause) none j is) [
+      inl old ↦ known.misses_none j old
+    | inr (_, clash) ↦ absurd cc
+    ];
+  hits_reached = λ j (at, is). elim (old_or_new hits i j at is) [
+      inl old ↦ let it = known.hits_reached j (at, old) in (omega it.0, it.1)
+    | inr (_, here) ↦ (omega here, coe 0 1 (k. Reached events (here k)) (is_reached events i cause explains))
+    ];
+  reached_hits = λ j below reached. elim (last j below) [
+      inl before ↦
+        let (at, is) = known.reached_hits j before reached in
+        (at, in_front hits i at (below_length hits at j is) ∙ is)
+    | inr here ↦ (length hits, at_end hits i ∙ ap some (sym here))
+    ];
+}
+  where
+    last : (j : ℕ) → j < suc i → (j < i) ⊎ (j ≡ i)
+    last j below = omega
+
+-- The next event has none, and the source never reached it.
+pub adds_miss : (events : List Event) (i : ℕ) (causes : List (Option Cause)) (hits : List ℕ)
+    → SoFar events i causes hits → ¬ Reached events i
+    → SoFar events (suc i) (causes ++ [ none ]) hits
+adds_miss events i causes hits known unreached = record {
+  count = omega (length-append causes [ none ], known.count);
+  is_true = λ j other is. elim (old_or_new causes none (some other) j is) [
+      inl old ↦ known.is_true j other old
+    | inr (_, clash) ↦ absurd cc
+    ];
+  misses_none = λ j is. elim (old_or_new causes none none j is) [
+      inl old ↦ known.misses_none j old
+    | inr (at, _) ↦ let here : i ≡ j = sym known.count ∙ sym at in coe 0 1 (k. ¬ Reached events (here k)) unreached
+    ];
+  hits_reached = λ j held. let it = known.hits_reached j held in (omega it.0, it.1);
+  reached_hits = λ j below reached. elim (last j below) [
+      inl before ↦ known.reached_hits j before reached
+    | inr here ↦ absurd (unreached (coe 0 1 (k. Reached events (here k)) reached))
+    ];
+}
+  where
+    last : (j : ℕ) → j < suc i → (j < i) ⊎ (j ≡ i)
+    last j below = omega
+
+pub ends : (events : List Event) (i : ℕ) (causes : List (Option Cause)) (hits : List ℕ)
+    → SoFar events i causes hits → i ≡ length events → Answers events causes
+ends events i causes hits known all = record {
+  one_each = known.count ∙ all;
+  is_true = known.is_true;
+  misses_none = known.misses_none;
+}

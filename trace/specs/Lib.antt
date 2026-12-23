@@ -58,3 +58,11 @@ pub data Leads (events : List Event) (j i : ℕ) : Type 0 where
   by_thing : (from it : Event) (r : ℕ)
       → get_elem? events j ≡ some from → get_elem? events i ≡ some it
       → Holds from.writes r → Holds it.reads r → Leads events j i
+
+abbrev pub AllBelow : ℕ → List ℕ → Type 0
+AllBelow i hits = (j : ℕ) → Holds hits j → j < i
+
+-- If the source reached every one of `hits`, then the cause is a true reason. Nothing means that none of them leads here.
+abbrev pub IsLink : List Event → (hits : List ℕ) → ℕ → Option Cause → Type 0
+IsLink events hits i none = (j : ℕ) → Holds hits j → ¬ Leads events j i
+IsLink events hits i (some cause) = ((j : ℕ) → Holds hits j → Reached events j) → Explains events i cause

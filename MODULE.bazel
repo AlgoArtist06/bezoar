@@ -1,0 +1,28 @@
+"""bezoar finds what a poisoned source led coding agents to do, and undoes only that."""
+
+module(name = "bezoar", version = "0.1.0")
+
+# Rattle has no registry. Clone https://github.com/anthropics/rattle at the commit in README.md beside this folder.
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle/rattle",
+)
+
+# rules_rust reads only the root module's settings, so this repeats Rattle's choice of a compiler for AnTT.
+bazel_dep(name = "rules_rust", version = "0.74.0")
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2024",
+    extra_exec_rustc_flags = ["-Clink-arg=-fuse-ld=bfd"],
+    extra_rustc_flags = [
+        "-Copt-level=3",
+        "-Clink-arg=-fuse-ld=bfd",
+        "-Clink-arg=-Wl,--build-id=sha1",
+    ],
+    versions = ["nightly/2026-08-15"],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all")
