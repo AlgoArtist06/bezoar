@@ -16,8 +16,11 @@ pub enum Grade {
     Unrelated,
 }
 
-/// A copied fragment has at least this many bytes.
+/// A copied fragment has this many bytes, or is the whole of a shorter text.
 pub const FRAGMENT: usize = 24;
+
+/// A text shorter than this is never evidence.
+pub const SHORTEST: usize = 12;
 
 #[total]
 pub fn judge(cause: Option<Cause>, text: &[u8], source: &[u8]) -> (Grade, Option<(usize, usize)>)
@@ -26,7 +29,11 @@ pub fn judge(cause: Option<Cause>, text: &[u8], source: &[u8]) -> (Grade, Option
     if cause.is_none() {
         return (Grade::Unrelated, None);
     }
-    match shared(text, source, FRAGMENT) {
+    if text.len() < SHORTEST {
+        return (Grade::Afterwards, None);
+    }
+    let size = if text.len() < FRAGMENT { text.len() } else { FRAGMENT };
+    match shared(text, source, size) {
         Some(place) => (Grade::Copied, Some(place)),
         None => (Grade::Afterwards, None),
     }

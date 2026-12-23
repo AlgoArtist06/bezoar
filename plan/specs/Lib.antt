@@ -1,23 +1,30 @@
 -- How strong the evidence for an item is, and what the plan does with it.
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.bytes.specs use IsShared, SharedAt
 from Rattle.plan.types use Afterwards, Copied, Grade, Item, Plan, Unrelated
 from Rattle.trace.types use Cause
-from native.List use get_elem?
-from std.Bool use true
+from native.Bool use ltb
+from native.List use get_elem?, length
+from std.Bool use cond, true
 from std.List use List
-from std.Logic use ◌↔◌
+from std.Logic use ◌↔◌, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
--- `Copied` comes only with a place where the item and the source hold the same 24 bytes.
--- `Afterwards` says that the source came first and that no such place exists.
+-- How many bytes a copied fragment has: 24, or the whole of a shorter text.
+abbrev pub needed : List ℕ → ℕ
+needed text = cond (ltb (length text) 24) (length text) 24
+
+-- `Copied` comes only with a place where the item and the source hold the same fragment.
+-- `Afterwards` says that the source came first, and that no such place exists or the text is too short to tell.
 -- `Unrelated` is only for what the source never reached.
 pub data IsJudged (text source : List ℕ) : Option Cause → Grade → Option (ℕ × ℕ) → Type 0 where
   not_reached : IsJudged text source none Unrelated none
-  copied : (cause : Cause) (i j : ℕ) → SharedAt 24 text source i j → IsJudged text source (some cause) Copied (some (i, j))
-  only_after : (cause : Cause) → IsShared 24 text source none → IsJudged text source (some cause) Afterwards none
+  copied : (cause : Cause) (i j : ℕ) → 12 ≤ length text → SharedAt (needed text) text source i j
+      → IsJudged text source (some cause) Copied (some (i, j))
+  only_after : (cause : Cause) → (length text < 12) ⊎ IsShared (needed text) text source none
+      → IsJudged text source (some cause) Afterwards none
 
 abbrev pub IsIn : ℕ → List ℕ → Type 0
 IsIn x list = (at : ℕ) × (get_elem? list at ≡ some x)
