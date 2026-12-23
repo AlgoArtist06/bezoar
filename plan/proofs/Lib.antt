@@ -1,8 +1,88 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Judging
 pub mod Lists
 
+from Judging use by_fragment, nothing_reached, too_short
+from Lists use Reports, ends, is_unrelated, reports_it, skips_it, starts, turned, undoes_it
+from Prim.Native.Nat use suc, ℕ
 from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.plan.crate.needs use
+    judge-returns-goal, judge-returns-then-is_none-goal, judge-returns-then-len-lt12-goal, settle-loop-i-init-goal,
+    settle-loop-i-preserved-goal, settle-returns-goal
+from Rattle.plan.specs use IsJudged, MayUndo, needed
+from Rattle.plan.types use Afterwards, Copied, Grade
+from native.List use length
+from std.List use []
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (with_elements)
+
+abbrev Judged : Type 0
+Judged = Grade × Option (ℕ × ℕ)
+
+abbrev judged_by : Option (ℕ × ℕ) → Judged
+judged_by found = (elim found [ some _ ↦ Copied | none ↦ Afterwards ], found)
+
+pub judge-returns-then-is_none {𝓁} : judge-returns-then-is_none-goal {𝓁}
+judge-returns-then-is_none known =
+  nothing_reached known.args.cause known.args.text.now known.args.source.now (sym known.is_none.ensures.value ∙ known.if-is_none.is)
+
+pub judge-returns-then-len-lt12 {𝓁} : judge-returns-then-len-lt12-goal {𝓁}
+judge-returns-then-len-lt12 known =
+  too_short known.args.cause known.args.text.now known.args.source.now (sym known.is_none.ensures.value ∙ known.if-is_none.is)
+    (grind only (known.len.ensures.value, known.if-len-lt12.is))
+
+pub judge-returns {𝓁} : judge-returns-goal {𝓁}
+judge-returns known =
+  let size_is : known.if-len-lt24.size ≡ needed known.args.text.now =
+    elim known.if-len-lt24.branch [
+        inl way ↦ grind only (way.size-is, way.if-len-lt24.is, known.len-2.ensures.value, way.len-size.ensures.value)
+      | inr way ↦ grind only (way.size-is, way.if-len-lt24.is, known.len-2.ensures.value)
+      ] in
+  let judged = by_fragment known.args.cause known.args.text.now known.args.source.now known.if-len-lt24.size known.shared.result
+    (sym known.is_none.ensures.value ∙ known.if-is_none.is) (grind only (known.len.ensures.value, known.if-len-lt12.is)) size_is
+    known.shared.ensures.value in
+  elim known.match-shared.branch [
+      inl way ↦ subst (λ (it : Judged). IsJudged known.args.text.now known.args.source.now known.args.cause it.0 it.1)
+        (ap judged_by way.in-Some.is ∙ sym way.value-is) judged
+    | inr way ↦ subst (λ (it : Judged). IsJudged known.args.text.now known.args.source.now known.args.cause it.0 it.1)
+        (ap judged_by way.in-None.is ∙ sym way.value-is) judged
+    ]
+
+pub settle-loop-i-preserved {𝓁} : settle-loop-i-preserved-goal {𝓁}
+settle-loop-i-preserved known =
+  let now = known.loop-i in
+  let item = known.element-items in
+  let next : known.i.result ≡ suc now.i = omega only known.i.is in
+  elim known.if-is_reached.branch [
+      inl way ↦
+        let reached = known.is_reached.ensures.value.0 way.if-is_reached.is in
+        elim way.after-if-chosen.branch [
+            inl both ↦ turned known.args.items.now _ _ _ _ _ _
+              (undoes_it known.args.items.now now.i item.value now.undo now.report now.invariant item.is reached both.if-chosen.is both.if-undoable.is)
+              next (way.undo-is ∙ both.undo-is ∙ both.push.ensures.value) (way.report-is ∙ both.report-is)
+          | inr lacks ↦ turned known.args.items.now _ _ _ _ _ _
+              (reports_it known.args.items.now now.i item.value now.undo now.report now.invariant item.is reached
+                (elim lacks.not-then-chosen.branch [ inl it ↦ inl it.if-chosen.is | inr it ↦ inr it.if-undoable.is ]))
+              next (way.undo-is ∙ lacks.undo-is) (way.report-is ∙ lacks.report-is ∙ lacks.push-else-chosen.ensures.value)
+          ]
+    | inr way ↦ turned known.args.items.now _ _ _ _ _ _
+        (skips_it known.args.items.now now.i item.value now.undo now.report now.invariant item.is
+          (is_unrelated item.value.grade known.is_reached.result known.is_reached.ensures.value way.if-is_reached.is))
+        next way.undo-is way.report-is
+    ]
+
+pub settle-returns {𝓁} : settle-returns-goal {𝓁}
+settle-returns known =
+  ends known.args.items.now known.loop-i.i known.loop-i.undo known.loop-i.report
+    (omega only (known.loop-i.invariant.0, known.len.ensures.value, known.loop-i-test.is))
+    known.loop-i.invariant.1 known.loop-i.invariant.2
+
+pub settle-loop-i-init {𝓁} : settle-loop-i-init-goal {𝓁}
+settle-loop-i-init known =
+  turned known.args.items.now _ 0 _ [] _ [] (omega, starts (MayUndo known.args.items.now), starts (Reports known.args.items.now))
+    refl known.new-undo.ensures.value known.new-report.ensures.value

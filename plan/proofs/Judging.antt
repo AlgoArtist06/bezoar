@@ -1,0 +1,33 @@
+-- The grade says no more than the evidence does.
+
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.bytes.specs use IsShared
+from Rattle.plan.specs use IsJudged, copied, needed, not_reached, only_after
+from Rattle.plan.types use Afterwards, Copied, Grade, Unrelated
+from Rattle.trace.types use Cause
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+pub nothing_reached : (cause : Option Cause) (text source : List ℕ) → (elim cause [ some _ ↦ false | none ↦ true ]) ≡ true
+    → IsJudged text source cause Unrelated none
+nothing_reached none text source _ = not_reached
+nothing_reached (some cause) text source clash = absurd cc
+
+pub too_short : (cause : Option Cause) (text source : List ℕ) → (elim cause [ some _ ↦ false | none ↦ true ]) ≡ false
+    → length text < 12 → IsJudged text source cause Afterwards none
+too_short none text source clash _ = absurd cc
+too_short (some cause) text source _ short = only_after cause (inl short)
+
+pub by_fragment : (cause : Option Cause) (text source : List ℕ) (size : ℕ) (found : Option (ℕ × ℕ))
+    → (elim cause [ some _ ↦ false | none ↦ true ]) ≡ false → 12 ≤ length text → size ≡ needed text
+    → IsShared size text source found
+    → IsJudged text source cause (elim found [ some _ ↦ Copied | none ↦ Afterwards ]) found
+by_fragment none text source size found clash _ _ _ = absurd cc
+by_fragment (some cause) text source size none _ long is nowhere =
+  only_after cause (inr (coe 0 1 (k. IsShared (is k) text source none) nowhere))
+by_fragment (some cause) text source size (some place) _ long is shares =
+  copied cause place.0 place.1 long (coe 0 1 (k. IsShared (is k) text source (some place)) shares)

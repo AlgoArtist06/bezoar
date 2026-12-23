@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.plan.specs use IsIn, IsReached, IsSettled, MayUndo
-from Rattle.plan.types use Item, Plan, Unrelated
+from Rattle.plan.types use Afterwards, Copied, Grade, Item, Plan, Unrelated
 from native.List use get_elem?, length
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -78,3 +78,56 @@ ends items i undo report all undoes reports = record {
   reports = λ j. (λ held. ((reports j).0 held).1,
     λ may. (reports j).1 (omega (in_bounds items j may.0.0 may.0.1, all), may));
 }
+
+-- What the loop over the items keeps true, and its three kinds of turn.
+abbrev pub SoFar : (items : List Item) (i : ℕ) (undo report : List ℕ) → Type 0
+SoFar items i undo report = (i ≤ length items) × Holds (MayUndo items) i undo × Holds (Reports items) i report
+
+one_item : (items : List Item) (i : ℕ) (one other : Item) → get_elem? items i ≡ some one → get_elem? items i ≡ some other → one ≡ other
+one_item items i one other first second = let both : some one ≡ some other = sym first ∙ second in cc
+
+pub undoes_it : (items : List Item) (i : ℕ) (item : Item) (undo report : List ℕ) → SoFar items i undo report
+    → get_elem? items i ≡ some item → ¬ (item.grade ≡ Unrelated) → item.chosen ≡ true → item.undoable ≡ true
+    → SoFar items (suc i) (undo ++ [ i ]) report
+undoes_it items i item undo report (_, undoes, reports) at reached chosen undoable =
+  let may : MayUndo items i = (item, at, reached, chosen, undoable) in
+  (in_bounds items i item at, takes (MayUndo items) i undo undoes may, skips (Reports items) i report reports λ it. it.1 may)
+
+pub reports_it : (items : List Item) (i : ℕ) (item : Item) (undo report : List ℕ) → SoFar items i undo report
+    → get_elem? items i ≡ some item → ¬ (item.grade ≡ Unrelated) → (item.chosen ≡ false) ⊎ (item.undoable ≡ false)
+    → SoFar items (suc i) undo (report ++ [ i ])
+reports_it items i item undo report (_, undoes, reports) at reached lacks =
+  (in_bounds items i item at, skips (MayUndo items) i undo undoes not_may,
+    takes (Reports items) i report reports ((item, at, reached), not_may))
+  where
+    not_may : ¬ MayUndo items i
+    not_may (other, at_other, _, chosen, undoable) =
+      let same : item ≡ other = one_item items i item other at at_other in
+      elim lacks [
+        inl not_chosen ↦ absurd (let clash : false ≡ true = sym not_chosen ∙ ap (λ (it : Item). it.chosen) same ∙ chosen in cc)
+      | inr not_undoable ↦ absurd (let clash : false ≡ true = sym not_undoable ∙ ap (λ (it : Item). it.undoable) same ∙ undoable in cc)
+      ]
+
+pub skips_it : (items : List Item) (i : ℕ) (item : Item) (undo report : List ℕ) → SoFar items i undo report
+    → get_elem? items i ≡ some item → item.grade ≡ Unrelated → SoFar items (suc i) undo report
+skips_it items i item undo report (_, undoes, reports) at unrelated =
+  (in_bounds items i item at, skips (MayUndo items) i undo undoes (λ may. not_it may.0 may.1 may.2),
+    skips (Reports items) i report reports λ it. not_it it.0.0 it.0.1 it.0.2)
+  where
+    not_it : (other : Item) → get_elem? items i ≡ some other → ¬ (other.grade ≡ Unrelated) → ⊥
+    not_it other at_other reached = reached (ap (λ (it : Item). it.grade) (sym (one_item items i item other at at_other)) ∙ unrelated)
+
+unrelated_or_not : (grade : Grade) → (grade ≡ Unrelated) ⊎ (¬ (grade ≡ Unrelated))
+unrelated_or_not Copied = inr λ same. absurd cc
+unrelated_or_not Afterwards = inr λ same. absurd cc
+unrelated_or_not Unrelated = inl refl
+
+pub is_unrelated : (grade : Grade) (reached : Bool) → (reached ≡ true) ↔ (¬ (grade ≡ Unrelated)) → reached ≡ false → grade ≡ Unrelated
+is_unrelated grade reached means missed = elim (unrelated_or_not grade) [
+    inl same ↦ same
+  | inr other ↦ absurd (let clash : true ≡ false = sym (means.1 other) ∙ missed in cc)
+  ]
+
+pub turned : (items : List Item) (i i2 : ℕ) (undo undo2 report report2 : List ℕ) → SoFar items i2 undo2 report2
+    → i ≡ i2 → undo ≡ undo2 → report ≡ report2 → SoFar items i undo report
+turned items i i2 undo undo2 report report2 known a b c = coe 1 0 (k. SoFar items (a k) (b k) (c k)) known
