@@ -77,3 +77,36 @@ The code that makes the decisions is written in [Rattle](https://github.com/anth
    This reads memory files, instruction files, hooks, MCP settings, shell startup files and scheduled jobs.
    It also searches the project folders of the affected sessions, because a script can write a file that no log shows.
    Without a source, `bezoar check` lists lines in those places that match common attack patterns.
+
+## Read the grades
+
+| Grade | What it means |
+|---|---|
+| copied | The source reached the session first, and the item holds the same 24 bytes or more as the source's own text. An item shorter than 24 bytes has to match whole. bezoar shows the shared part. |
+| afterwards | The source reached the session first, and nothing else links the two. The order alone proves nothing, so look at the item yourself. |
+| not related | The source never reached the session before this item. bezoar leaves it alone. |
+
+The source reaches a step in one of three ways.
+The step took the source in itself, or it came later in the same session as a reached step, or it read something that an earlier reached step had written.
+The third way is how bezoar follows a poisoned `CLAUDE.md` into next week's session, or a subagent's answer into its parent.
+
+## How an undo treats your files
+
+bezoar takes the chosen changes back one by one, from the latest to the first.
+
+- If the file is exactly what the change left, bezoar gives back the bytes from before the change.
+- If someone edited the file since, bezoar takes out only the change's own text, and only if that text stands in the file exactly once.
+- Otherwise it changes nothing and lists the item under "stays as it is".
+
+bezoar writes each new version beside the old one, syncs it to the disk, and renames it into place.
+It never follows a link, and it stops at a file that changed while it was working.
+
+## Know the limits
+
+- **Deleted logs.** Claude Code deletes a log after 30 days unless you change `cleanupPeriodDays`. "No session took this in" means that no saved log shows it.
+- **Rewritten poison.** An agent that follows a poisoned page in its own words shares no text with it. Such items are graded "afterwards", and only a person can judge them.
+- **Shell commands.** bezoar reads the text of a command. It knows what `echo text >> file` writes, and it lists a script that it can't see into as "ran". `bezoar check` searches the project folders for what such a script left behind.
+- **What left your machine.** Pushes, uploads, emails, published packages and exposed keys can't be taken back. bezoar lists each one with a next step.
+- **Commits.** bezoar restores files and doesn't run Git. After an undo it prints the commands that save the clean files on a new branch.
+- **A hostile user account.** Someone who controls your account can forge the logs or change this program.
+- **Platform.** The program runs on x86-64 Linux with AVX2, which is the only target that Rattle has.

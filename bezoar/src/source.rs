@@ -101,7 +101,7 @@ impl Source {
 
     pub fn taken_in(&self, step: &Step) -> Option<How> {
         if self.shape == Shape::File {
-            return if step.reads.iter().any(|path| *path == self.needle) { Some(How::Asked) } else { None };
+            return if step.reads.contains(&self.needle) { Some(How::Asked) } else { None };
         }
         let is_typed = step.kind == Kind::Prompt;
         if self.shape == Shape::Name && step.kind == Kind::Tool && !step.outside {
@@ -126,15 +126,14 @@ impl Source {
         let mut keep = vec![false; lines.len()];
         for at in self.places(&step.given) {
             let line = step.given.as_bytes()[..at].iter().filter(|byte| **byte == b'\n').count();
-            let start = line.saturating_sub(LINES_AROUND);
             let end = (line + LINES_AROUND + 1).min(lines.len());
-            for n in start..end {
-                keep[n] = true;
+            for kept in &mut keep[line.saturating_sub(LINES_AROUND).min(end)..end] {
+                *kept = true;
             }
         }
         let mut text = String::new();
-        for (n, line) in lines.iter().enumerate() {
-            if keep[n] {
+        for (line, kept) in lines.iter().zip(keep) {
+            if kept {
                 text.push_str(line);
                 text.push('\n');
             }

@@ -99,7 +99,7 @@ pub fn find_name(name: &[u8], text: &[u8], from: usize) -> Option<usize>
     None
 }
 
-/// How many different bytes the `size` bytes at `at` hold, up to `enough`.
+/// Whether the `size` bytes at `at` hold enough different bytes to count as evidence.
 #[total]
 fn is_telling(text: &[u8], at: usize, size: usize) -> bool
     requires { at + size ≤ length text.now }
