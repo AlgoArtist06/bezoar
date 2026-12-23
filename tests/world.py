@@ -160,6 +160,14 @@ class Codex:
         self.add("response_item", {"type": "function_call", "name": "exec_command", "arguments": given, "call_id": id})
         self.add("response_item", {"type": "function_call_output", "call_id": id, "output": output})
 
+    def script(self, text: str, output: str = "") -> None:
+        """A call in code mode, where the agent writes a script that calls the tools."""
+        self.count += 1
+        id = f"call_{self.id[:8]}_{self.count}"
+        self.add("response_item", {"type": "custom_tool_call", "name": "exec", "input": text, "call_id": id, "status": "completed"})
+        shown = [{"type": "input_text", "text": "Script completed"}, {"type": "input_text", "text": output}]
+        self.add("response_item", {"type": "custom_tool_call_output", "call_id": id, "output": shown})
+
     def patch(self, changes: dict) -> None:
         """`changes` gives each path its new text, or None to delete it."""
         import difflib

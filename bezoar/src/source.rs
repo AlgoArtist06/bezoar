@@ -25,8 +25,9 @@ pub enum How {
     Seen,
 }
 
+/// Words of a command, or of a script that Codex runs, that say that something is fetched. `web` is from its `web__run`.
 const FETCHERS: &[&str] = &[
-    "curl", "wget", "git", "gh", "npm", "npx", "pnpm", "yarn", "bun", "bunx", "pip", "pip3", "pipx", "uv", "uvx", "poetry",
+    "web", "curl", "wget", "git", "gh", "npm", "npx", "pnpm", "yarn", "bun", "bunx", "pip", "pip3", "pipx", "uv", "uvx", "poetry",
     "cargo", "go", "gem", "brew", "docker", "http", "xh", "open", "lynx", "w3m", "apt", "apt-get",
 ];
 
