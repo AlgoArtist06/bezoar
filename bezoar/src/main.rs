@@ -58,6 +58,8 @@ struct Options {
     items: Vec<usize>,
     all: bool,
     yes: bool,
+    /// The options that say where to look, for the commands that the user can copy.
+    place: String,
     screen: Screen,
 }
 
@@ -109,6 +111,13 @@ fn read_options() -> Result<Options, String> {
         Some(value) if !is_other_home => value,
         _ => format!("{home}/{usual}"),
     };
+    let mut place = String::new();
+    if is_other_home {
+        place.push_str(&format!(" --home {}", quoted(&home)));
+    }
+    if !root.is_empty() {
+        place.push_str(&format!(" --root {}", quoted(&root)));
+    }
     let width = variable("COLUMNS").and_then(|it| it.parse::<usize>().ok()).unwrap_or(100).clamp(60, 120);
     Ok(Options {
         command,
@@ -122,6 +131,7 @@ fn read_options() -> Result<Options, String> {
         items,
         all,
         yes,
+        place,
         screen: Screen { color, width },
     })
 }
@@ -281,14 +291,14 @@ fn print_item(options: &Options, logs: &Logs, story: &Story, n: usize, tagged: b
     let step = &logs.steps[item.step];
     let subject = match &item.what {
         What::File(edit) => visible(&paths::short(&step.edits[*edit].path, &logs.home)),
-        What::Deed(_, shown) => one_line(shown, screen.width.saturating_sub(33)),
+        What::Deed(_, shown) => one_line(shown, screen.width.saturating_sub(if tagged { 43 } else { 31 })),
     };
     let tag = match item.grade {
-        Grade::Copied if tagged => format!("  {}", screen.red("copied")),
-        _ if tagged => format!("  {}", screen.yellow("afterwards")),
-        _ => String::new(),
+        _ if !tagged => String::new(),
+        Grade::Copied => screen.red("copied      "),
+        _ => screen.yellow("afterwards  "),
     };
-    println!("{:>4}  {}  {:<11} {}{tag}", n + 1, day_and_minute(&step.time), verb_of(logs, item), screen.bold(&subject));
+    println!("{:>4}  {}  {:<11} {tag}{}", n + 1, day_and_minute(&step.time), verb_of(logs, item), screen.bold(&subject));
     if let Some(proof) = &item.proof {
         println!("                   {}", screen.red(&format!("\"{}\"", one_line(proof, screen.width.saturating_sub(21)))));
     }
@@ -311,7 +321,9 @@ fn print_deeds(options: &Options, logs: &Logs, story: &Story) {
     let screen = &options.screen;
     println!();
     println!("{}", screen.bold("CAN'T BE UNDONE HERE"));
-    println!("{}", screen.dim("These went beyond your files. Each kind has a next step for you."));
+    for line in screen::wrap("These went beyond your files. Each kind has a next step for you.", screen.width) {
+        println!("{}", screen.dim(&line));
+    }
     let order = [
         Deed::RemoteCode, Deed::Upload, Deed::Secret, Deed::Send, Deed::Publish, Deed::Push, Deed::Schedule, Deed::Outside,
         Deed::Permission, Deed::Install, Deed::Commit, Deed::Delete, Deed::Ran,
@@ -361,8 +373,8 @@ fn find(options: &Options, source: &Source, logs: &Logs, story: &Story) {
         return;
     }
     print_entries(options, logs, story);
-    println!();
-    println!("Next: bezoar trace {}", quoted(&source.shown));
+    let subject = quoted(&source.shown);
+    options.screen.next(&[(format!("bezoar trace{} {subject}", options.place), "lists what followed")]);
 }
 
 fn trace(options: &Options, source: &Source, logs: &Logs, story: &Story) {
@@ -394,20 +406,22 @@ fn trace(options: &Options, source: &Source, logs: &Logs, story: &Story) {
         println!();
         println!("Nothing that lasts followed: no file change and no command with an effect.");
     }
-    screen.section("NOT RELATED", "");
-    println!(
-        "  {} and {} in the logs have no link to the source. bezoar leaves them alone.",
+    println!();
+    println!("{}", screen.bold("NOT RELATED"));
+    screen.paragraph(&format!(
+        "{} and {} in the logs have no link to the source. bezoar leaves them alone.",
         count(story.unrelated_edits, "file change"),
         count(story.unrelated_deeds, "command")
-    );
-    println!();
+    ));
     let subject = quoted(&source.shown);
+    let mut next = Vec::new();
     if !copied.is_empty() {
-        println!("Next: bezoar undo {subject}     shows how the copied items would be undone");
+        next.push((format!("bezoar undo{} {subject}", options.place), "shows how the copied items would be undone"));
     } else if !later.is_empty() {
-        println!("Next: bezoar undo --item {} {subject}     shows how that item would be undone", later[0] + 1);
+        next.push((format!("bezoar undo --item {}{} {subject}", later[0] + 1, options.place), "shows how that item would be undone"));
     }
-    println!("      bezoar check {subject}    looks for places where it could come back");
+    next.push((format!("bezoar check{} {subject}", options.place), "looks for places where it could come back"));
+    screen.next(&next);
 }
 
 // ---- Re-infection
@@ -631,7 +645,10 @@ fn undo_items(options: &Options, source: &Source, logs: &mut Logs, story: &Story
                 Some(_) => "takes out only the change, and keeps later edits",
             };
             println!("  {}", screen.bold(&visible(&paths::short(&file.path, &options.home))));
-            println!("      {}", screen.dim(&format!("{} {}: {how}", if numbers.len() == 1 { "item" } else { "items" }, numbers.join(", "))));
+            let about = format!("{} {}: {how}", if numbers.len() == 1 { "item" } else { "items" }, numbers.join(", "));
+            for line in screen::wrap(&about, screen.width.saturating_sub(6)) {
+                println!("      {}", screen.dim(&line));
+            }
             screen.diff(file.now.as_deref().unwrap_or(b""), file.then.as_deref().unwrap_or(b""), 30);
         }
     }
@@ -661,18 +678,22 @@ fn undo_items(options: &Options, source: &Source, logs: &mut Logs, story: &Story
         let picked: Vec<String> = options.items.iter().map(|n| n.to_string()).collect();
         let extra = if !picked.is_empty() { format!(" --item {}", picked.join(",")) } else if options.all { " --all".to_string() } else { String::new() };
         println!();
-        println!("Nothing has changed yet. To do it: bezoar undo --yes{extra} {subject}");
+        println!("Nothing has changed yet.");
+        screen.next(&[(format!("bezoar undo --yes{extra}{} {subject}", options.place), "makes these changes, after it has saved a copy of each file")]);
         return Ok(true);
     }
     let done = repair::apply(&options.home, &source.shown, &changing).map_err(|error| format!("can't save the backup, so nothing was changed: {error}"))?;
     println!();
     print_done(options, &done, "Changed");
-    println!("To put it back: bezoar restore {}", done.id);
-    println!("Before you start an agent again: bezoar check {subject}");
+    let mut next = vec![
+        (format!("bezoar check{} {subject}", options.place), "looks for places where it could come back. Do this before you start an agent again"),
+        (format!("bezoar restore{} {}", options.place, done.id), "puts the files back as they were a moment ago"),
+    ];
     if story.items.iter().any(|item| matches!(&item.what, What::Deed(Deed::Commit, _))) {
-        println!("The agent also made commits. To save the clean files on a new branch:");
-        println!("    git switch -c after-bezoar && git commit -am \"Undo what a bad source led to\"");
+        let commands = "git switch -c after-bezoar && git commit -am 'Undo what a bad source led to'".to_string();
+        next.push((commands, "saves the clean files on a new branch, since the agent also made commits"));
     }
+    screen.next(&next);
     Ok(done.failed.is_empty())
 }
 

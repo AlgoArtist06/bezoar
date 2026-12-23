@@ -59,7 +59,7 @@ def try_one(case: dict, binary: str) -> str:
         now = {path: data for path, data in world.snapshot().items() if path not in logs}
         if now != clean:
             return "not undone"
-        bezoar("restore", re.search(r"bezoar restore (\S+)", done)[1])
+        bezoar("restore", re.search(r"bezoar restore .* (\S+)", done)[1])
         if world.snapshot() != poisoned:
             return "not restored"
     return "passed"

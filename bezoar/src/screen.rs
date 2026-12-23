@@ -85,6 +85,25 @@ impl Screen {
         println!();
     }
 
+    pub fn paragraph(&self, text: &str) {
+        for line in wrap(text, self.width) {
+            println!("{line}");
+        }
+    }
+
+    /// Commands to run next, each with what it does. A command isn't wrapped, so that it can be copied.
+    pub fn next(&self, commands: &[(String, &str)]) {
+        println!();
+        println!("{}", self.bold("NEXT"));
+        for (command, does) in commands {
+            println!();
+            println!("  {command}");
+            for line in wrap(does, self.width.saturating_sub(6)) {
+                println!("      {}", self.dim(&line));
+            }
+        }
+    }
+
     /// Dim text below an item, wrapped below itself.
     pub fn note(&self, text: &str) {
         for line in wrap(&visible(text), self.width.saturating_sub(19)) {

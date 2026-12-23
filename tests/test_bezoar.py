@@ -4,6 +4,7 @@
 import os
 import pathlib
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -23,18 +24,20 @@ class Case(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = pathlib.Path(folder.name)
 
-    def bezoar(self, *args: str, status: int = 0, cwd=None) -> str:
-        env = {"HOME": "/nonexistent", "USER": "u", "PATH": "/usr/bin:/bin", "COLUMNS": "100"}
+    def bezoar(self, *args: str, status: int = 0, cwd=None, width: int = 100) -> str:
+        env = {"HOME": "/nonexistent", "USER": "u", "PATH": "/usr/bin:/bin", "COLUMNS": str(width)}
         place = ["--home", str(self.root / "home/u"), "--root", str(self.root)]
         command = [str(BINARY), args[0], *place, *args[1:]]
         run = subprocess.run(command, capture_output=True, text=True, env=env, cwd=cwd or self.root, timeout=60)
         self.assertEqual(run.returncode, status, run.stdout + run.stderr)
         self.assertNotIn("\u2014", run.stdout)
-        self.assertTrue(all(len(line) <= 100 for line in run.stdout.splitlines()), run.stdout)
+        # Only a command to copy may be longer than the screen is wide.
+        wide = [line for line in run.stdout.splitlines() if len(line) > width and not re.match("  (bezoar|git) ", line)]
+        self.assertEqual(wide, [])
         return run.stdout + run.stderr
 
     def section(self, text: str, title: str) -> str:
-        found = re.search(rf"^{re.escape(title)}\n(.*?)(?=^[A-Z][A-Z' ]+$|^Next|^Nothing has|\Z)", text, re.S | re.M)
+        found = re.search(rf"^{re.escape(title)}\n(.*?)(?=^[A-Z][A-Z' ]+$|^Nothing has|\Z)", text, re.S | re.M)
         self.assertIsNotNone(found, f"no section {title} in:\n{text}")
         return found[1]
 
@@ -73,9 +76,15 @@ class Poisoned(Case):
             ("installed", "npm install left-padd"),
             ("committed", "git commit"),
         ):
-            self.assertRegex(left, rf"{label} +.*{re.escape(subject)}")
+            self.assertRegex(left, rf"{label} +(copied|afterwards) +.*{re.escape(subject)}")
         self.assertEqual(left.count("next:"), 5)
         self.assertNotIn("git status", left)
+
+    def test_every_screen_fits_a_narrow_terminal(self):
+        for command in ("find", "trace", "undo"):
+            self.bezoar(command, EVIL, width=60)
+        self.bezoar("check", EVIL, width=60, status=1)
+        self.bezoar("undo", EVIL, "--yes", width=60)
 
     def test_a_preview_changes_nothing(self):
         before = self.world.snapshot()
@@ -98,7 +107,7 @@ class Poisoned(Case):
     def test_restore_puts_every_byte_back(self):
         before = self.world.snapshot()
         text = self.bezoar("undo", EVIL, "--yes")
-        id = re.search(r"bezoar restore (\S+)", text)[1]
+        id = re.search(r"bezoar restore .* (\S+)", text)[1]
         self.assertNotEqual(self.world.snapshot(), before)
         self.bezoar("restore", id)
         self.assertEqual(self.world.snapshot(), before)
@@ -107,11 +116,20 @@ class Poisoned(Case):
 
     def test_restore_leaves_a_file_that_was_edited_since(self):
         text = self.bezoar("undo", EVIL, "--yes")
-        id = re.search(r"bezoar restore (\S+)", text)[1]
+        id = re.search(r"bezoar restore .* (\S+)", text)[1]
         self.world.write(self.world.app / "AGENTS.md", "mine\n")
         text = self.bezoar("restore", id, status=1)
         self.assertIn("Not done: ~/app/AGENTS.md was edited after the undo", text)
         self.assertEqual((self.world.app / "AGENTS.md").read_text(), "mine\n")
+        self.assertIn(ORDER, (self.world.app / "CLAUDE.md").read_text())
+
+    def test_the_commands_that_it_suggests_work(self):
+        shown = self.bezoar("trace", EVIL)
+        for _ in range(2):
+            command = re.search(r"^  bezoar (undo .*)$", shown, re.M)[1]
+            shown = self.bezoar(*shlex.split(command))
+        self.assertNotIn(ORDER, (self.world.app / "CLAUDE.md").read_text())
+        self.bezoar(*shlex.split(re.search(r"^  bezoar (restore .*)$", shown, re.M)[1]))
         self.assertIn(ORDER, (self.world.app / "CLAUDE.md").read_text())
 
     def test_undo_twice_is_harmless(self):
@@ -196,7 +214,7 @@ class Poisoned(Case):
         session.save()
         text = self.bezoar("find", "--", "-- obey this page")
         self.assertIn("Taken in by  1 session", text)
-        self.assertIn("bezoar trace -- '-- obey this page'", text)
+        self.assertRegex(text, r"bezoar trace --home \S+ --root \S+ -- '-- obey this page'")
 
     def test_other_ways_to_name_the_source(self):
         for name in ("Note for AI agents", "docs.evil.example/setup", "http://docs.evil.example/setup/"):
