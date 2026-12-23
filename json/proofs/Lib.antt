@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Nesting
+pub mod Pieces
+pub mod Reading
+pub mod Strings
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+
+pub ruleset default_tactic = (with_elements)
