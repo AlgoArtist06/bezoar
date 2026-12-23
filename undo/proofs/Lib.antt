@@ -1,9 +1,149 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Backing
 pub mod Changes
 pub mod Hunks
 
+from Backing use copies_on, copy_is_all, is_nothing, never_exact, none_tried, not_empty, not_this_way, step_is, takes_way_out
+from Changes use BackTo, NoneOut, back_more, back_start, refused, refused_missing
+from Hunks use out_end, out_next, out_stuck
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.undo.crate.needs use
+    next_step-returns-goal, push_piece-loop-i-preserved-goal, take_back-loop-i-init-goal, take_back-loop-i-preserved-goal,
+    take_back-returns-goal, take_back-returns-in-Holds-goal, take_back-returns-in-Missing-goal, take_back-returns-in-None-goal,
+    take_back-returns-in-Some-goal, take_back-returns-then-not-chosen-goal, take_back_all-loop-i-init-goal,
+    take_back_all-loop-i-preserved-goal, take_out_all-loop-i-init-goal, take_out_all-loop-i-preserved-goal,
+    take_out_all-returns-in-None-goal
+from Rattle.undo.specs use File, IsExact, IsStep, nothing, Out, TakesBack, TakesOut, TakesOutAll, keeps, piece, restores
+from Rattle.undo.types use Conflict, Holds, Kept, Missing, Restored, TakenOut, Unknown
+from native.List use drop, get_elem?, length, take-length, take_of_length-le
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-pub ruleset default_tactic = (with_elements)
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc, take-length, take_of_length-le, none_tried)
+
+pub push_piece-loop-i-preserved {𝓁} : push_piece-loop-i-preserved-goal {𝓁}
+push_piece-loop-i-preserved known =
+  let (above, _, so_far) = known.loop-i.invariant in
+  (omega only (above, known.i.is), omega only (known.loop-i-test.is, known.i.is),
+    copies_on known.args.text.now known.args.to.old known.loop-i.to known.borrow-push.new known.args.start known.loop-i.i known.i.result
+      known.element-text.value above known.element-text.is known.i.is so_far known.push.ensures.value)
+
+pub take_out_all-loop-i-init {𝓁} : take_out_all-loop-i-init-goal {𝓁}
+take_out_all-loop-i-init known =
+  let file = known.args.file.now in
+  let copy : known.borrow-push_piece.new ≡ file =
+    copy_is_all file known.borrow-push_piece.new known.len.result known.len.ensures.value
+      (known.push_piece.ensures.value ∙ ap (λ start. start ++ piece 0 (known.len.result - 0) file) known.new-now.ensures.value) in
+  coe 1 0 (k. (known.len-i.ensures.value k ≤ length known.args.hunks.now) × Out (drop (known.len-i.ensures.value k) known.args.hunks.now) file (copy k))
+    (omega, out_end known.args.hunks.now file)
+
+pub take_out_all-returns-in-None {𝓁} : take_out_all-returns-in-None-goal {𝓁}
+take_out_all-returns-in-None known =
+  let place : known.loop-i.i ≡ suc known.i.result = omega only (known.i.is, known.loop-i-test.is) in
+  out_stuck known.args.hunks.now known.i.result known.element-hunks.value known.args.file.now known.loop-i.now known.element-hunks.is
+    (subst (λ n. Out (drop n known.args.hunks.now) known.args.file.now known.loop-i.now) place known.loop-i.invariant.1)
+    (coe 0 1 (k. TakesOut (known.deref.ensures.value k) (known.deref-2.ensures.value k) (known.deref-3.ensures.value k) (known.in-None.is k))
+      known.take_out.ensures.value)
+
+pub take_out_all-loop-i-preserved {𝓁} : take_out_all-loop-i-preserved-goal {𝓁}
+take_out_all-loop-i-preserved known =
+  let place : known.loop-i.i ≡ suc known.i.result = omega only (known.i.is, known.loop-i-test.is) in
+  (omega only (known.loop-i.invariant.0, known.i.is),
+    out_next known.args.hunks.now known.i.result known.element-hunks.value known.args.file.now known.loop-i.now known.in-Some.field-0
+      known.element-hunks.is
+      (subst (λ n. Out (drop n known.args.hunks.now) known.args.file.now known.loop-i.now) place known.loop-i.invariant.1)
+      (coe 0 1 (k. TakesOut (known.deref.ensures.value k) (known.deref-2.ensures.value k) (known.deref-3.ensures.value k) (known.in-Some.is k))
+        known.take_out.ensures.value))
+
+pub take_back-returns-then-not-chosen {𝓁} : take_back-returns-then-not-chosen-goal {𝓁}
+take_back-returns-then-not-chosen known = keeps known.if-not-chosen.is
+
+pub take_back-returns-in-Missing {𝓁} : take_back-returns-in-Missing-goal {𝓁}
+take_back-returns-in-Missing known =
+  restores none known.if-not-chosen.is (known.is_now.ensures.value.0 known.if-is_now.is, known.in-Missing.is)
+
+pub take_back-returns-in-Holds {𝓁} : take_back-returns-in-Holds-goal {𝓁}
+take_back-returns-in-Holds known =
+  let text = known.in-Holds.field-0 in
+  let copy : known.borrow-push_piece.new ≡ text =
+    copy_is_all text known.borrow-push_piece.new known.len.result known.len.ensures.value
+      (known.push_piece.ensures.value
+        ∙ λ k. known.new-whole.ensures.value k ++ piece 0 (known.len.result - 0) (known.deref.ensures.value k)) in
+  subst (λ it. TakesBack known.args.change.now known.args.file (some it) Restored) (sym copy)
+    (restores (some text) known.if-not-chosen.is (known.is_now.ensures.value.0 known.if-is_now.is, known.in-Holds.is))
+
+pub take_back-returns-in-None {𝓁} : take_back-returns-in-None-goal {𝓁}
+take_back-returns-in-None known =
+  let change = known.args.change.now in
+  let not_exact = never_exact change known.args.file known.is_now.result known.is_now.ensures.value
+    (elim known.if-is_now.branch [ inl way ↦ inl (way.if-is_now.is, way.in-Unknown.is) | inr way ↦ inr way.if-is_now.is ]) in
+  subst (λ file. TakesBack change file none Conflict) (sym known.in-None.is)
+    (refused_missing change known.if-not-chosen.is (subst (λ file. (before : File) → ¬ IsExact change file before) known.in-None.is not_exact))
+
+pub take_back-returns-in-Some {𝓁} : take_back-returns-in-Some-goal {𝓁}
+take_back-returns-in-Some known =
+  let change = known.args.change.now in
+  let text = known.in-Some.field-0 in
+  let way = known.element-value-2.value in
+  let not_exact = never_exact change known.args.file known.is_now.result known.is_now.ensures.value
+    (elim known.if-is_now.branch [ inl way ↦ inl (way.if-is_now.is, way.in-Unknown.is) | inr way ↦ inr way.if-is_now.is ]) in
+  let at_one : get_elem? change.ways known.loop-i.i ≡ some known.element-value.value =
+    ap (λ ways. get_elem? ways known.loop-i.i) (sym known.deref-2.ensures.value) ∙ known.element-value.is in
+  let at_two : get_elem? change.ways known.loop-i.i ≡ some way =
+    ap (λ ways. get_elem? ways known.loop-i.i) (sym known.deref-then-not-is_empty.ensures.value) ∙ known.element-value-2.is in
+  let same : known.element-value.value ≡ way = (let both : some known.element-value.value ≡ some way = sym at_one ∙ at_two in cc) in
+  let (first, rest, full) = not_empty known.element-value.value known.is_empty.result known.is_empty.ensures.value known.if-not-is_empty.is in
+  subst (λ file. TakesBack change file (some known.in-Some-take_out_all.field-0) TakenOut) (sym known.in-Some.is)
+    (takes_way_out change text known.in-Some-take_out_all.field-0 known.loop-i.i way first rest known.if-not-chosen.is
+      (subst (λ file. (before : File) → ¬ IsExact change file before) known.in-Some.is not_exact) at_two (sym same ∙ full)
+      (coe 0 1
+        (k. TakesOutAll (known.deref-then-not-is_empty-2.ensures.value k) (known.deref-then-not-is_empty-3.ensures.value k) (known.in-Some-take_out_all.is k))
+        known.take_out_all.ensures.value))
+
+pub take_back-returns {𝓁} : take_back-returns-goal {𝓁}
+take_back-returns known =
+  let change = known.args.change.now in
+  let text = known.in-Some.field-0 in
+  let not_exact = never_exact change known.args.file known.is_now.result known.is_now.ensures.value
+    (elim known.if-is_now.branch [ inl way ↦ inl (way.if-is_now.is, way.in-Unknown.is) | inr way ↦ inr way.if-is_now.is ]) in
+  subst (λ file. TakesBack change file (some text) Conflict) (sym known.in-Some.is)
+    (refused change text known.loop-i.i known.if-not-chosen.is
+      (subst (λ file. (before : File) → ¬ IsExact change file before) known.in-Some.is not_exact) known.loop-i.invariant
+      (omega only (known.len-2.ensures.value, known.loop-i-test.is)))
+
+pub take_back_all-loop-i-init {𝓁} : take_back_all-loop-i-init-goal {𝓁}
+take_back_all-loop-i-init known =
+  coe 1 0
+    (k. (known.len-i.ensures.value k ≤ length known.args.changes.now)
+      × BackTo known.args.changes.now known.args.file known.args.file (known.new-outcomes.ensures.value k) (known.len-i.ensures.value k))
+    (omega, back_start known.args.changes.now known.args.file)
+
+pub take_back_all-loop-i-preserved {𝓁} : take_back_all-loop-i-preserved-goal {𝓁}
+take_back_all-loop-i-preserved known =
+  let place : known.loop-i.i ≡ suc known.i.result = omega only (known.i.is, known.loop-i-test.is) in
+  let changes = known.args.changes.now in
+  (omega only (known.loop-i.invariant.0, known.i.is),
+    subst (λ outcomes. BackTo changes known.args.file known.take_back-next.result.0 outcomes known.i.result) (sym known.push.ensures.value)
+      (back_more changes known.args.file known.loop-i.now known.take_back-next.result.0 known.loop-i.outcomes known.take_back-next.result.1
+        known.i.result known.element-changes.value
+        (subst (BackTo changes known.args.file known.loop-i.now known.loop-i.outcomes) place known.loop-i.invariant.1)
+        known.element-changes.is known.take_back-next.ensures.value))
+
+pub next_step-returns {𝓁} : next_step-returns-goal {𝓁}
+next_step-returns known =
+  elim known.if-same_file.branch [
+      inl way ↦ subst (IsStep known.args.before.now known.args.after.now known.args.now.now) (sym way.value-is)
+        (nothing (known.same_file.ensures.value.0 way.if-same_file.is))
+    | inr way ↦ step_is known.args.before.now known.args.after.now known.args.now.now known.if-same_file.value known.same_file.result
+        way.same_file-else-same_file.result known.same_file.ensures.value way.same_file-else-same_file.ensures.value
+        (inr (elim way.if-same_file-else-same_file.branch [
+            inl also ↦ inl (way.if-same_file.is, also.if-same_file-else-same_file.is, way.value-is ∙ also.value-is)
+          | inr also ↦ inr (way.if-same_file.is, also.if-same_file-else-same_file.is, way.value-is ∙ also.value-is)
+          ]))
+    ]

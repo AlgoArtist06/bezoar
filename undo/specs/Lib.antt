@@ -2,6 +2,7 @@
 
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.bytes.specs use OnlyAt
+pub from Rattle.bytes.specs use piece
 from Rattle.undo.types use
     Change, Conflict, Holds, Hunk, Kept, Missing, Nothing, Outcome, PutBack, Refuse, Restored, Side, Step, TakenOut,
     Unknown

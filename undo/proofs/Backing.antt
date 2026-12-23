@@ -1,0 +1,89 @@
+-- Which of its four ends `take_back` reaches, and the choice that `next_step` makes.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.undo.crate.proofs.Changes use NoneOut, none_out_more, refused, refused_missing, way_at
+from Rattle.undo.specs use
+    File, IsExact, IsNow, IsStep, IsWay, Out, TakesBack, TakesOutAll, nothing, piece, put_back, refuse, restores, takes_out
+from Rattle.undo.types use
+    Change, Conflict, Holds, Hunk, Missing, Nothing, PutBack, Refuse, Restored, Side, Step, TakenOut, Unknown
+from native.Bool use eqb
+from native.List use drop, get_elem?, length, take, take-length
+from std.Bool use Bool, false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The log doesn't say what was there before, or the file isn't what the change left.
+pub never_exact : (change : Change) (file : File) (same : Bool) → (same ≡ true) ↔ IsNow change.after file
+    → ((same ≡ true) × (change.before ≡ Unknown)) ⊎ (same ≡ false) → (before : File) → ¬ IsExact change file before
+never_exact change file same means (inl (_, unknown)) none (_, missing) = absurd (let clash : Unknown ≡ Missing = sym unknown ∙ missing in cc)
+never_exact change file same means (inl (_, unknown)) (some text) (_, holds) = absurd (let clash : Unknown ≡ Holds text = sym unknown ∙ holds in cc)
+never_exact change file same means (inr differs) none (is, _) = absurd (let clash : false ≡ true = sym differs ∙ means.1 is in cc)
+never_exact change file same means (inr differs) (some text) (is, _) = absurd (let clash : false ≡ true = sym differs ∙ means.1 is in cc)
+
+pub not_empty : (way : List Hunk) (empty : Bool) → empty ≡ eqb (length way) 0 → empty ≡ false
+    → (first : Hunk) × (rest : List Hunk) × (way ≡ first ∷ rest)
+not_empty [] empty is not = absurd (let clash : false ≡ true = sym not ∙ is in cc)
+not_empty (first ∷ rest) empty is not = (first, rest, refl)
+
+pub is_nothing : (way : List Hunk) (empty : Bool) → empty ≡ eqb (length way) 0 → empty ≡ true → way ≡ []
+is_nothing [] empty is yes_empty = refl
+is_nothing (first ∷ rest) empty is yes_empty = absurd (grind only (is, yes_empty))
+
+pub copy_is_all : (text copy : List ℕ) (size : ℕ) → size ≡ length text → copy ≡ [] ++ piece 0 (size - 0) text → copy ≡ text
+copy_is_all text copy size is all = all ∙ ap (λ n. take n text) same ∙ take-length text
+  where
+    same : size - 0 ≡ length text
+    same = omega is
+
+pub takes_way_out : (change : Change) (text after : List ℕ) (i : ℕ) (way : List Hunk) (first : Hunk) (rest : List Hunk)
+    → change.chosen ≡ true → ((before : File) → ¬ IsExact change (some text) before)
+    → get_elem? change.ways i ≡ some way → way ≡ first ∷ rest → TakesOutAll way text (some after)
+    → TakesBack change (some text) (some after) TakenOut
+takes_way_out change text after i way first rest chosen not_exact at_i full out =
+  takes_out text after way chosen not_exact refl (way_at change.ways i way first rest at_i full) out
+
+-- The description at `i` is empty, or it can't be taken out.
+pub not_this_way : (change : Change) (text : List ℕ) (i : ℕ) (way : List Hunk) → NoneOut change.ways text i
+    → get_elem? change.ways i ≡ some way → (TakesOutAll way text none) ⊎ (way ≡ []) → NoneOut change.ways text (suc i)
+not_this_way change text i way known at_i (inl stuck) = none_out_more change.ways text i way known at_i λ _ after out. stuck after out
+not_this_way change text i way known at_i (inr empty) = none_out_more change.ways text i way known at_i λ full after out. absurd (full empty)
+
+pub none_tried : (ways : List (List Hunk)) (text : List ℕ) → NoneOut ways text 0
+none_tried ways text k way below = absurd omega
+
+pub step_is : (before after now : File) (step : Step) (one two : Bool) → (one ≡ true) ↔ (now ≡ before) → (two ≡ true) ↔ (now ≡ after)
+    → ((one ≡ true) × (step ≡ Nothing)) ⊎ (((one ≡ false) × (two ≡ true) × (step ≡ PutBack)) ⊎ ((one ≡ false) × (two ≡ false) × (step ≡ Refuse)))
+    → IsStep before after now step
+step_is before after now step one two is_before is_after (inl (yes_one, is)) =
+  subst (IsStep before after now) (sym is) (nothing (is_before.0 yes_one))
+step_is before after now step one two is_before is_after (inr (inl (no_one, yes_two, is))) =
+  subst (IsStep before after now) (sym is)
+    (put_back (λ same. absurd (let clash : false ≡ true = sym no_one ∙ is_before.1 same in cc)) (is_after.0 yes_two))
+step_is before after now step one two is_before is_after (inr (inr (no_one, no_two, is))) =
+  subst (IsStep before after now) (sym is)
+    (refuse (λ same. absurd (let clash : false ≡ true = sym no_one ∙ is_before.1 same in cc))
+      λ same. absurd (let clash : false ≡ true = sym no_two ∙ is_after.1 same in cc))
+
+elem_drop : (n i : ℕ) (list : List ℕ) → get_elem? (drop n list) i ≡ get_elem? list (n + i)
+elem_drop zero i list = ap (λ k. get_elem? list k) (left i)
+  where
+    left : (i : ℕ) → i ≡ 0 + i
+    left i = omega
+elem_drop (suc n) i [] = refl
+elem_drop (suc n) i (x ∷ list) = elem_drop n i list ∙ ap (λ k. get_elem? (x ∷ list) k) (carry n i)
+  where
+    carry : (n i : ℕ) → suc (n + i) ≡ suc n + i
+    carry n i = omega
+
+-- One more byte of the text is copied.
+pub copies_on : (text old to new : List ℕ) (start i next x : ℕ) → start ≤ i → get_elem? text i ≡ some x → next ≡ i + 1
+    → to ≡ old ++ piece start (i - start) text → new ≡ to ++ [ x ] → new ≡ old ++ piece start (next - start) text
+copies_on text old to new start i next x above at_i is so_far longer =
+  let place : start + (i - start) ≡ i = omega in
+  let count : next - start ≡ (i - start) + 1 = omega in
+  let here : get_elem? (drop start text) (i - start) ≡ some x = elem_drop start (i - start) text ∙ ap (λ k. get_elem? text k) place ∙ at_i in
+  longer ∙ ap (λ list. list ++ [ x ]) so_far ∙ append_assoc old (piece start (i - start) text) [ x ]
+  ∙ ap (λ list. old ++ list) (sym (take_next (drop start text) (i - start) here) ∙ ap (λ n. take n (drop start text)) (sym count))

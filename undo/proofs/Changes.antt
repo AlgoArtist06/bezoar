@@ -47,7 +47,7 @@ in_ways (other ∷ ways) zero way is = omega
 in_ways (other ∷ ways) (suc k) way is = omega (in_ways ways k way is)
 
 pub refused : (change : Change) (text : List ℕ) (i : ℕ) → change.chosen ≡ true
-    → ((before : File) → ¬ IsExact change (some text) before) → NoneOut change.ways text i → i ≡ length change.ways
+    → ((before : File) → ¬ IsExact change (some text) before) → NoneOut change.ways text i → length change.ways ≤ i
     → TakesBack change (some text) (some text) Conflict
 refused change text i chosen not_exact known all = refuses chosen not_exact λ other after way is inside out.
   let (k, at_k, full) = at_way way change.ways inside in
