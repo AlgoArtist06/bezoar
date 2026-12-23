@@ -1,0 +1,93 @@
+-- Taking back one change, by its descriptions, and all changes of a file, the latest first.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.undo.specs use
+    File, IsExact, IsNow, IsWay, Out, TakesBack, TakesBackAll, TakesBackEach, done, here, later, next, refuses, takes_out
+from Rattle.undo.types use Change, Conflict, Holds, Hunk, Missing, Outcome, TakenOut, Unknown
+from native.List use drop, get_elem?, length
+from std.Bool use false, true
+from std.List use List, [], reverse, reverse-cons, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub way_at : (ways : List (List Hunk)) (k : ℕ) (way : List Hunk) (first : Hunk) (rest : List Hunk)
+    → get_elem? ways k ≡ some way → way ≡ first ∷ rest → IsWay way ways
+way_at [] k way first rest is full = absurd cc
+way_at (other ∷ ways) zero way first rest is full =
+  subst (λ it. IsWay way (it ∷ ways)) (let same : other ≡ way = cc in sym same) (here first rest ways full)
+way_at (other ∷ ways) (suc k) way first rest is full = later other ways (way_at ways k way first rest is full)
+
+pub at_way : (way : List Hunk) (ways : List (List Hunk)) → IsWay way ways
+    → (k : ℕ) × (get_elem? ways k ≡ some way) × (¬ (way ≡ []))
+at_way way _ (here first rest others full) = (0, refl, λ empty. absurd cc)
+at_way way _ (later other others inside) = let it = at_way way others inside in (suc it.0, it.1, it.2)
+
+-- None of the first `i` descriptions can be taken out.
+abbrev pub NoneOut : (ways : List (List Hunk)) (text : List ℕ) → ℕ → Type 0
+NoneOut ways text i = (k : ℕ) (way : List Hunk) → k < i → get_elem? ways k ≡ some way → ¬ (way ≡ [])
+    → (after : List ℕ) → ¬ Out way text after
+
+pub none_out_more : (ways : List (List Hunk)) (text : List ℕ) (i : ℕ) (way : List Hunk) → NoneOut ways text i
+    → get_elem? ways i ≡ some way → (¬ (way ≡ []) → (after : List ℕ) → ¬ Out way text after)
+    → NoneOut ways text (suc i)
+none_out_more ways text i way known at_i stuck k other below is full after out = elim (last below) [
+    inl before ↦ known k other before is full after out
+  | inr same ↦
+      let one : other ≡ way = (let both : some other ≡ some way = sym is ∙ ap (get_elem? ways) same ∙ at_i in cc) in
+      stuck (subst (λ it. ¬ (it ≡ [])) one full) after (subst (λ it. Out it text after) one out)
+  ]
+  where
+    last : k < suc i → (k < i) ⊎ (k ≡ i)
+    last below = omega
+
+in_ways : (ways : List (List Hunk)) (k : ℕ) (way : List Hunk) → get_elem? ways k ≡ some way → k < length ways
+in_ways [] k way is = absurd cc
+in_ways (other ∷ ways) zero way is = omega
+in_ways (other ∷ ways) (suc k) way is = omega (in_ways ways k way is)
+
+pub refused : (change : Change) (text : List ℕ) (i : ℕ) → change.chosen ≡ true
+    → ((before : File) → ¬ IsExact change (some text) before) → NoneOut change.ways text i → i ≡ length change.ways
+    → TakesBack change (some text) (some text) Conflict
+refused change text i chosen not_exact known all = refuses chosen not_exact λ other after way is inside out.
+  let (k, at_k, full) = at_way way change.ways inside in
+  let same : other ≡ text = cc in
+  known k way (omega (in_ways change.ways k way at_k, all)) at_k full after (subst (λ it. Out way it after) same out)
+
+-- A file that isn't there has no text to take anything out of.
+pub refused_missing : (change : Change) → change.chosen ≡ true → ((before : File) → ¬ IsExact change none before)
+    → TakesBack change none none Conflict
+refused_missing change chosen not_exact = refuses chosen not_exact λ text after way is _ _. absurd cc
+
+-- One more change, after all the later ones.
+pub each_more : (changes : List Change) (change : Change) (file now after : File) (outcomes : List Outcome) (outcome : Outcome)
+    → TakesBackEach changes file now outcomes → TakesBack change now after outcome
+    → TakesBackEach (changes ++ [ change ]) file after (outcomes ++ [ outcome ])
+each_more [] change file now after _ outcome (done _) one = next change [] file after after outcome [] one (done after)
+each_more (first ∷ changes) change file now after _ outcome (next _ _ _ between _ was outcomes one rest) last =
+  next first (changes ++ [ change ]) file between after was (outcomes ++ [ outcome ]) one
+    (each_more changes change between now after outcomes outcome rest last)
+
+drop_one : (changes : List Change) (i : ℕ) (change : Change) → get_elem? changes i ≡ some change
+    → drop i changes ≡ change ∷ drop (suc i) changes
+drop_one [] i change is = absurd cc
+drop_one (first ∷ rest) zero change is = grind
+drop_one (first ∷ rest) (suc i) change is = drop_one rest i change is
+
+drop_all : (changes : List Change) → drop (length changes) changes ≡ []
+drop_all [] = refl
+drop_all (first ∷ rest) = drop_all rest
+
+abbrev pub BackTo : (changes : List Change) (file now : File) (outcomes : List Outcome) → ℕ → Type 0
+BackTo changes file now outcomes i = TakesBackEach (reverse (drop i changes)) file now outcomes
+
+pub back_start : (changes : List Change) (file : File) → BackTo changes file file [] (length changes)
+back_start changes file = subst (λ list. TakesBackEach (reverse list) file file []) (sym (drop_all changes)) (done file)
+
+pub back_more : (changes : List Change) (file now after : File) (outcomes : List Outcome) (outcome : Outcome) (i : ℕ) (change : Change)
+    → BackTo changes file now outcomes (suc i) → get_elem? changes i ≡ some change → TakesBack change now after outcome
+    → BackTo changes file after (outcomes ++ [ outcome ]) i
+back_more changes file now after outcomes outcome i change known at_i one =
+  subst (λ list. TakesBackEach list file after (outcomes ++ [ outcome ]))
+    (sym (reverse-cons change (drop (suc i) changes)) ∙ ap reverse (sym (drop_one changes i change at_i)))
+    (each_more (reverse (drop (suc i) changes)) change file now after outcomes outcome known one)
