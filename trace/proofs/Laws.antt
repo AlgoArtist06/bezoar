@@ -1,0 +1,35 @@
+-- What follows from the definition of a right answer. It shows that the definition says what the README claims.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.trace.specs use Answers, Explains, Reached, later_in_session, passed_on, took_in
+from Rattle.trace.types use Cause, Event, Session, Source, Through
+from native.List use get_elem?, length
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌↔◌
+from std.Option use Option, none, some
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+-- A shown reason means that the source did reach the event.
+pub shown_is_reached : (events : List Event) (i : ℕ) (cause : Cause) → Explains events i cause → Reached events i
+shown_is_reached events i Source (it, at, direct) = took_in i it at direct
+shown_is_reached events i (Session j) (from, it, before, reached, at_j, at_i, same) =
+  later_in_session j i from it reached before at_j at_i same
+shown_is_reached events i (Through j r) (from, it, name, before, reached, at_j, at_i, wrote, read) =
+  passed_on j i name from it reached before at_j at_i wrote (r, read)
+
+there_is : (causes : List (Option Cause)) (i : ℕ) → i < length causes → (answer : Option Cause) × (get_elem? causes i ≡ some answer)
+there_is [] i below = absurd omega
+there_is (answer ∷ rest) zero below = (answer, λ _. some answer)
+there_is (answer ∷ rest) (suc i) below = there_is rest i omega
+
+-- An event gets a reason exactly if the source reached it.
+pub exactly_the_reached : (events : List Event) (causes : List (Option Cause)) → Answers events causes
+    → (i : ℕ) → i < length events → ((cause : Cause) × (get_elem? causes i ≡ some (some cause))) ↔ Reached events i
+exactly_the_reached events causes answers i below =
+  (λ (cause, at). shown_is_reached events i cause (answers.is_true i cause at),
+    λ reached. let (answer, at) = there_is causes i (omega (below, answers.one_each)) in go answer at reached)
+  where
+    go : (answer : Option Cause) → get_elem? causes i ≡ some answer → Reached events i
+        → (cause : Cause) × (get_elem? causes i ≡ some (some cause))
+    go none at reached = absurd (answers.misses_none i at reached)
+    go (some cause) at reached = (cause, at)

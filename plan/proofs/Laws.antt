@@ -1,0 +1,24 @@
+-- What follows from the definition of a settled plan.
+
+from Prim.Native.Nat use ℕ
+from Rattle.plan.specs use IsIn, IsReached, IsSettled
+from Rattle.plan.types use Item, Plan
+from std.List use List
+
+-- Every reached item is undone or reported, and never both.
+pub nothing_is_dropped : (items : List Item) (plan : Plan) → IsSettled items plan
+    → (i : ℕ) → IsReached items i → ¬ IsIn i plan.undo → IsIn i plan.report
+nothing_is_dropped items plan settled i reached not_undone =
+  (settled.reports i).1 (reached, λ may. not_undone ((settled.undoes i).1 may))
+
+pub never_both : (items : List Item) (plan : Plan) → IsSettled items plan
+    → (i : ℕ) → IsIn i plan.undo → ¬ IsIn i plan.report
+never_both items plan settled i undone reported =
+  ((settled.reports i).0 reported).1 ((settled.undoes i).0 undone)
+
+-- What the source never reached is in neither list.
+pub leaves_the_rest : (items : List Item) (plan : Plan) → IsSettled items plan
+    → (i : ℕ) → ¬ IsReached items i → (¬ IsIn i plan.undo) × (¬ IsIn i plan.report)
+leaves_the_rest items plan settled i not_reached =
+  ((λ undone. let (item, at, reached, _, _) = (settled.undoes i).0 undone in not_reached (item, at, reached)),
+    λ reported. not_reached ((settled.reports i).0 reported).0)

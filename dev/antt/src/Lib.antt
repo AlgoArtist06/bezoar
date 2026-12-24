@@ -2,11 +2,13 @@ pub mod Buckets
 pub mod Changes
 pub mod Hunks
 pub mod JsonPieces
-pub mod Laws
 pub mod Lists
 pub mod Nesting
 pub mod Pieces
+pub mod PlanLaws
 pub mod Reach
 pub mod Reading
 pub mod Sharing
 pub mod Strings
+pub mod TraceLaws
+pub mod UndoLaws

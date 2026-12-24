@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Judging
+pub mod Laws
 pub mod Lists
 
 from Judging use by_fragment, nothing_reached, too_short

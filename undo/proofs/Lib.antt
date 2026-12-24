@@ -4,6 +4,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Backing
 pub mod Changes
 pub mod Hunks
+pub mod Laws
 
 from Backing use copies_on, copy_is_all, is_nothing, never_exact, none_tried, not_empty, not_this_way, step_is, takes_way_out
 from Changes use BackTo, NoneOut, back_more, back_start, refused, refused_missing

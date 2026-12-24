@@ -1,49 +1,18 @@
--- What follows from the specs. These show that the specs say what the README claims.
+-- What follows from the definitions of an undo and a restore.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
-from Rattle.json.specs use IsBody
-from Rattle.plan.specs use IsIn, IsReached, IsSettled, MayUndo
-from Rattle.trace.specs use Answers, Explains, Reached, later_in_session, passed_on, took_in
-from Rattle.trace.types use Cause, Event, Session, Source, Through
+from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.bytes.specs use OnlyAt
 from Rattle.undo.specs use
-    TakesOut, swapped, File, IsStep, nothing, put_back, refuse, stepped, IsExact, IsNow, Out, TakesBack, TakesBackAll, TakesBackEach, done, keeps, next, out_none, out_one,
-    refuses, restores, takes_out
-from Rattle.undo.types use Step, Change, Holds, Hunk, Kept, Missing, Outcome, Restored, Side, Unknown
-from Rattle.plan.types use Item, Plan
-from native.List use drop, drop-drop, drop_left, get_elem?, length, take, take_left
+    File, IsExact, IsNow, IsStep, TakesBack, TakesBackAll, TakesBackEach, TakesOut, done, keeps, next, nothing, put_back,
+    refuse, refuses, restores, stepped, swapped, takes_out
+from Rattle.undo.types use Change, Holds, Kept, Missing, Outcome, Restored, Side, Step, Unknown
+from native.List use drop, drop-drop, drop_left, length, take_left
 from std.Bool use false, true
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Option use Option, none, some
+from std.List use List, [], reverse, ◌++◌, ◌∷◌
+from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
--- Trace: a shown reason means that the source did reach the event.
-pub shown_is_reached : (events : List Event) (i : ℕ) (cause : Cause) → Explains events i cause → Reached events i
-shown_is_reached events i Source (it, at, direct) = took_in i it at direct
-shown_is_reached events i (Session j) (from, it, before, reached, at_j, at_i, same) =
-  later_in_session j i from it reached before at_j at_i same
-shown_is_reached events i (Through j r) (from, it, name, before, reached, at_j, at_i, wrote, read) =
-  passed_on j i name from it reached before at_j at_i wrote (r, read)
-
--- Plan: every reached item is undone or reported, and never both.
-pub nothing_is_dropped : (items : List Item) (plan : Plan) → IsSettled items plan
-    → (i : ℕ) → IsReached items i → ¬ IsIn i plan.undo → IsIn i plan.report
-nothing_is_dropped items plan settled i reached not_undone =
-  (settled.reports i).1 (reached, λ may. not_undone ((settled.undoes i).1 may))
-
-pub never_both : (items : List Item) (plan : Plan) → IsSettled items plan
-    → (i : ℕ) → IsIn i plan.undo → ¬ IsIn i plan.report
-never_both items plan settled i undone reported =
-  ((settled.reports i).0 reported).1 ((settled.undoes i).0 undone)
-
--- Plan: what the source never reached is in neither list.
-pub leaves_the_rest : (items : List Item) (plan : Plan) → IsSettled items plan
-    → (i : ℕ) → ¬ IsReached items i → (¬ IsIn i plan.undo) × (¬ IsIn i plan.report)
-leaves_the_rest items plan settled i not_reached =
-  ((λ undone. let (item, at, reached, _, _) = (settled.undoes i).0 undone in not_reached (item, at, reached)),
-    λ reported. not_reached ((settled.reports i).0 reported).0)
-
--- Undo: the log has the whole file before and after each change, and nobody else edited it. The latest change is first.
+-- The log has the whole file before and after each change, and nobody else edited it. The latest change is first.
 pub data Recorded : (now : File) → List Change → (original : File) → Type 0 where
   no_change : (file : File) → Recorded file [] file
   one_more : (change : Change) (earlier : List Change) (now before original : File)
@@ -51,9 +20,9 @@ pub data Recorded : (now : File) → List Change → (original : File) → Type 
       → Recorded before earlier original
       → Recorded now (change ∷ earlier) original
 
-private_exact : (change : Change) (now before : File)
+exact : (change : Change) (now before : File)
     → IsNow change.after now → IsNow change.before before → IsExact change now before
-private_exact change now before is_after is_before = go change.before before refl is_before
+exact change now before is_after is_before = go change.before before refl is_before
   where
     go : (side : Side) (file : File) → change.before ≡ side → IsNow side file → IsExact change now file
     go Unknown file _ impossible = absurd impossible
@@ -62,19 +31,19 @@ private_exact change now before is_after is_before = go change.before before ref
     go (Holds text) none _ clash = absurd cc
     go (Holds text) (some other) is same = (is_after, is ∙ ap Holds cc)
 
-private_same : (change : Change) (now one other : File) → IsExact change now one → IsExact change now other → one ≡ other
-private_same change now none none _ _ = refl
-private_same change now none (some text) (_, one) (_, other) = absurd cc
-private_same change now (some text) none (_, one) (_, other) = absurd cc
-private_same change now (some text) (some more) (_, one) (_, other) = cc
+same : (change : Change) (now one other : File) → IsExact change now one → IsExact change now other → one ≡ other
+same change now none none _ _ = refl
+same change now none (some text) (_, one) (_, other) = absurd cc
+same change now (some text) none (_, one) (_, other) = absurd cc
+same change now (some text) (some more) (_, one) (_, other) = cc
 
-private_one : (change : Change) (now before after : File) (outcome : Outcome)
+one : (change : Change) (now before after : File) (outcome : Outcome)
     → change.chosen ≡ true → IsExact change now before → TakesBack change now after outcome
     → (after ≡ before) × (outcome ≡ Restored)
-private_one change now before _ _ chosen exact (keeps unchosen) = absurd cc
-private_one change now before _ _ chosen exact (restores after _ found) = (private_same change now after before found exact, refl)
-private_one change now before _ _ chosen exact (takes_out _ _ _ _ not_exact _ _ _) = absurd (not_exact before exact)
-private_one change now before _ _ chosen exact (refuses _ not_exact _) = absurd (not_exact before exact)
+one change now before _ _ chosen exact (keeps unchosen) = absurd cc
+one change now before _ _ chosen exact (restores after _ found) = (same change now after before found exact, refl)
+one change now before _ _ chosen exact (takes_out _ _ _ _ not_exact _ _ _) = absurd (not_exact before exact)
+one change now before _ _ chosen exact (refuses _ not_exact _) = absurd (not_exact before exact)
 
 -- Then taking all changes back gives the original file, byte for byte.
 pub gives_back_the_original : (changes : List Change) (now original after : File) (outcomes : List Outcome)
@@ -83,11 +52,11 @@ gives_back_the_original [] now _ _ _ (no_change _) (done _) = refl
 gives_back_the_original (change ∷ earlier) now original after _
     (one_more _ _ _ before _ chosen is_after is_before rest) (next _ _ _ between _ outcome outcomes first others) =
   let same : between ≡ before =
-    (private_one change now before between outcome chosen (private_exact change now before is_after is_before) first).0 in
+    (one change now before between outcome chosen (exact change now before is_after is_before) first).0 in
   gives_back_the_original earlier before original after outcomes rest
     (subst (λ file. TakesBackEach earlier file after outcomes) same others)
 
--- Undo: a change that wasn't chosen never touches the file.
+-- A change that wasn't chosen never touches the file.
 pub leaves_unchosen_alone : (change : Change) (file after : File) (outcome : Outcome)
     → change.chosen ≡ false → TakesBack change file after outcome → (after ≡ file) × (outcome ≡ Kept)
 leaves_unchosen_alone change file _ _ unchosen (keeps _) = (refl, refl)
@@ -95,7 +64,7 @@ leaves_unchosen_alone change file _ _ unchosen (restores _ chosen _) = absurd cc
 leaves_unchosen_alone change file _ _ unchosen (takes_out _ _ _ chosen _ _ _ _) = absurd cc
 leaves_unchosen_alone change file _ _ unchosen (refuses chosen _ _) = absurd cc
 
--- Restore: right after an undo it gives back the file from before, and a second restore changes nothing.
+-- Right after an undo it gives back the file from before, and a second restore changes nothing.
 pub restore_reverses_undo : (before after : File) (step : Step) → IsStep before after after step
     → stepped before after step ≡ before
 restore_reverses_undo before after _ (nothing is) = is
@@ -108,14 +77,14 @@ restore_twice before after _ (nothing _) = refl
 restore_twice before after _ (put_back other _) = absurd (other refl)
 restore_twice before after _ (refuse other _) = absurd (other refl)
 
--- Restore: an edit that came after the undo is never lost.
+-- An edit that came after the undo is never lost.
 pub restore_keeps_edits : (before after now : File) (step : Step) → IsStep before after now step
     → ¬ (now ≡ before) → ¬ (now ≡ after) → stepped before now step ≡ now
 restore_keeps_edits before after now _ (nothing is) other _ = absurd (other is)
 restore_keeps_edits before after now _ (put_back _ is) _ other = absurd (other is)
 restore_keeps_edits before after now _ (refuse _ _) _ _ = refl
 
--- Undo: whatever others wrote before and after the change's text stays, byte for byte.
+-- Whatever others wrote before and after the change's text stays, byte for byte.
 pub later_edits_stay : (old written front back after : List ℕ)
     → OnlyAt written (front ++ (written ++ back)) (length front)
     → TakesOut old written (front ++ (written ++ back)) (some after) → after ≡ front ++ (old ++ back)
@@ -128,3 +97,8 @@ later_edits_stay old written front back after only (at, found, is) =
         rest : drop (length front + length written) (front ++ (written ++ back)) ≡ back
         rest = sym (drop-drop (length written) (length front) (front ++ (written ++ back)))
           ∙ ap (drop (length written)) (drop_left front (written ++ back)) ∙ drop_left written back
+
+-- The same for what `take_back_all` returns: its list of changes has the earliest first.
+pub undo_gives_back_the_original : (changes : List Change) (now original after : File) (outcomes : List Outcome)
+    → Recorded now (reverse changes) original → TakesBackAll changes now after outcomes → after ≡ original
+undo_gives_back_the_original changes = gives_back_the_original (reverse changes)
