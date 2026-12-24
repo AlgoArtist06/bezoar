@@ -123,7 +123,8 @@ You don't need to read `proofs/`.
 | `undo::next_step` | A restore writes only over a file that is as the undo left it. | `IsStep` in [undo/specs](undo/specs/Lib.antt) |
 | the whole program | It has no undefined behavior, for any input. | none, since this holds for every proved Rattle program |
 
-These functions are also proved to end, and never to panic.
+The functions in the first eight rows are also proved to end, and never to panic.
+Nothing proves that of the program around them.
 
 More theorems follow from the definitions, and the build checks them too.
 Two of them say why the undo is safe.
@@ -139,7 +140,7 @@ Two of them say why the undo is safe.
 - That `find`, `trace`, `check` and a preview change nothing. A test records their system calls, and none of these can change a file, open a connection or start a program.
 - What the screen shows.
 
-The tests run the real program on made-up sessions of both agents: `tests/test_bezoar.py` has 41 of them.
+The tests run the real program on made-up sessions of both agents: `tests/test_bezoar.py` has 42 of them.
 `tests/payloads.py` runs it on the 633 poisoned-repository payloads of [CIPR](https://github.com/StarConnor/CIPR).
 `tests/fuzz.py` breaks the logs at random and checks that nothing crashes and no file changes without `--yes`.
 `dev/oracle` compares the JSON reader with one that was written apart from it.

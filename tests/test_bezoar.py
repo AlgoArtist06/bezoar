@@ -319,6 +319,17 @@ class Others(Case):
         ):
             self.assertIn(words, self.bezoar(*args, status=2))
 
+    def test_deep_nesting_is_read_up_to_the_limit(self):
+        world = World(self.root)
+        for depth, gap in ((120, False), (100_000, True)):
+            session = Claude(world, "2026-12-20", "10:00", world.app)
+            session.fetch(EVIL, PAGE)
+            for open_, close in (("[", "]"), ('{"a":', "}")):
+                session.save(f'{{"type":"user","cwd":"/x","deep":{open_ * depth}1{close * depth}}}\n')
+                text = self.bezoar("find", EVIL)
+                self.assertIn("Taken in by  ", text)
+                self.assertEqual("can't be read" in text, gap, (depth, open_))
+
     def test_a_subagent_carries_it_back(self):
         world = World(self.root)
         world.write(world.app / "a.txt", "one\n")
