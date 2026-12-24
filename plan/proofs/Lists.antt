@@ -1,13 +1,13 @@
 -- Why one pass over the items puts each reached one into just one list.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.plan.specs use IsIn, IsReached, IsSettled, MayUndo
-from Rattle.plan.types use Afterwards, Copied, Grade, Item, Plan, Unrelated
+from Rattle.plan.types use Afterwards, Copied, Grade, Item, Unrelated
 from native.List use get_elem?, length
 from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 in_more : (list : List ℕ) (x y : ℕ) → IsIn y (list ++ [ x ]) → IsIn y list ⊎ (x ≡ y)

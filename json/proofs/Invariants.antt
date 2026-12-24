@@ -1,9 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ◌-◌, ◌≤◌
 from Rattle.json.crate.given use
     after-given, before-given, digits-given, list-given, object-given, space-given, string-given
+from Rattle.json.crate.proofs.Covering use FieldsPass, ItemsPass
+from Rattle.json.crate.proofs.Finding use DigitsPass, SpacePasses, StringPasses
 from Rattle.json.crate.proofs.Nesting use FieldsSoFar, ItemsSoFar
 from Rattle.json.crate.proofs.Reading use SoFar
 from Rattle.json.specs.Texts use IsDigits, IsSpace, LeavesOut
@@ -13,7 +15,7 @@ from std.Path use ◌≡◌
 
 abbrev pub space {𝓁} : space-given {𝓁, _}
 space = record {
-  blanks = λ now. LeavesOut IsSpace now.args.text.now now.text.now;
+  blanks = λ now. LeavesOut IsSpace now.args.text.now now.text.now × SpacePasses now.args.text.now now.text.now;
   blanks-measure = λ now. length now.text;
 }
 
@@ -24,20 +26,24 @@ after = record {
 }
 
 abbrev pub list {𝓁} : list-given {𝓁, _}
-list = record { items = λ now. ItemsSoFar now.text.now now.items now.left.now }
+list = record {
+  items = λ now. ItemsSoFar now.text.now now.items now.left.now × ItemsPass now.depth now.text.now now.items now.left.now;
+}
 
 abbrev pub object {𝓁} : object-given {𝓁, _}
-object = record { fields = λ now. FieldsSoFar now.text.now now.fields now.left.now }
+object = record {
+  fields = λ now. FieldsSoFar now.text.now now.fields now.left.now × FieldsPass now.depth now.text.now now.fields now.left.now;
+}
 
 abbrev pub string {𝓁} : string-given {𝓁, _}
 string = record {
-  bytes = λ now. SoFar now.text.now now.meaning now.left.now;
+  bytes = λ now. SoFar now.text.now now.meaning now.left.now × StringPasses now.text.now now.meaning now.left.now;
   bytes-measure = λ now. length now.left;
 }
 
 abbrev pub digits {𝓁} : digits-given {𝓁, _}
 digits = record {
-  digits = λ now. LeavesOut IsDigits now.text.now now.left.now;
+  digits = λ now. LeavesOut IsDigits now.text.now now.left.now × DigitsPass now.text.now now.left.now;
   digits-measure = λ now. length now.left;
 }
 

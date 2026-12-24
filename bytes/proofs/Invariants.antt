@@ -8,8 +8,7 @@ from Rattle.bytes.crate.given use
 from Rattle.bytes.crate.proofs.Buckets use Filled
 from Rattle.bytes.crate.proofs.Pieces use NoNameIn
 from Rattle.bytes.crate.proofs.Sharing use NoneBelow
-from Rattle.bytes.specs use IsIn, SamePiece, SharedAt, StandsAt, distinct, hash_from, is_in, piece
-from native.Bool use eqb
+from Rattle.bytes.specs use SamePiece, StandsAt, distinct, hash_from, is_in, piece
 from native.List use drop, get_elem?, length, take
 from std.List use List, []
 from std.Option use some

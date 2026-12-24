@@ -6,25 +6,23 @@ pub mod Changes
 pub mod Hunks
 pub mod Laws
 
-from Backing use copies_on, copy_is_all, is_nothing, never_exact, none_tried, not_empty, not_this_way, step_is, takes_way_out
-from Changes use BackTo, NoneOut, back_more, back_start, refused, refused_missing
+from Backing use copies_on, copy_is_all, never_exact, none_tried, not_empty, step_is, takes_way_out
+from Changes use BackTo, back_more, back_start, refused, refused_missing
 from Hunks use out_end, out_next, out_stuck
-from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.undo.crate.needs use
-    next_step-returns-goal, push_piece-loop-i-preserved-goal, take_back-loop-i-init-goal, take_back-loop-i-preserved-goal,
-    take_back-returns-goal, take_back-returns-in-Holds-goal, take_back-returns-in-Missing-goal, take_back-returns-in-None-goal,
-    take_back-returns-in-Some-goal, take_back-returns-then-not-chosen-goal, take_back_all-loop-i-init-goal,
-    take_back_all-loop-i-preserved-goal, take_out_all-loop-i-init-goal, take_out_all-loop-i-preserved-goal,
-    take_out_all-returns-in-None-goal
+    next_step-returns-goal, push_piece-loop-i-preserved-goal, take_back-returns-goal, take_back-returns-in-Holds-goal,
+    take_back-returns-in-Missing-goal, take_back-returns-in-None-goal, take_back-returns-in-Some-goal,
+    take_back-returns-then-not-chosen-goal, take_back_all-loop-i-init-goal, take_back_all-loop-i-preserved-goal,
+    take_out_all-loop-i-init-goal, take_out_all-loop-i-preserved-goal, take_out_all-returns-in-None-goal
 from Rattle.undo.specs use File, IsExact, IsStep, nothing, Out, TakesBack, TakesOut, TakesOutAll, keeps, piece, restores
-from Rattle.undo.types use Conflict, Holds, Kept, Missing, Restored, TakenOut, Unknown
+from Rattle.undo.types use Conflict, Restored, TakenOut
 from native.List use drop, get_elem?, length, take-length, take_of_length-le
-from std.Bool use false, true
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.List use append-nil, append_assoc, ◌++◌
 from std.Logic use inl, inr
-from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Option use none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (with_elements, append-nil, append_assoc, take-length, take_of_length-le, none_tried)
 

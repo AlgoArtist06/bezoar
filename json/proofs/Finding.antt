@@ -1,0 +1,126 @@
+-- Why the reader finds every part that is there: blanks, digits, words, escapes and strings.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.json.crate.proofs.Shapes use one_code
+from Rattle.json.specs.Texts use
+    IsBlank, IsBody, IsDigit, IsDigits, IsEscape, IsHex4, IsSpace, LeavesOut, NoFirst, byte_then, ends, escape_then, hex4, more_digits,
+    no_space, one_digit, one_space, utf8
+from RattleOwnership.References use RefValue
+from native.List use drop, get_elem?, length, take
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub same_ref : (one other : RefValue (List ℕ)) → one.now ≡ other.now → one ≡ other
+same_ref one other same = λ i. record { now = same i }
+
+pub cancel : (front one other : List ℕ) → front ++ one ≡ front ++ other → one ≡ other
+cancel [] one other same = same
+cancel (x ∷ front) one other same = cancel front one other (let rest : front ++ one ≡ front ++ other = cc in rest)
+
+pub first_same : (x y : ℕ) (one other : List ℕ) → x ∷ one ≡ y ∷ other → (x ≡ y) × (one ≡ other)
+first_same x y one other same = (cc, cc)
+
+-- Every byte is such a byte.
+abbrev pub Run : (ℕ → Type 0) → List ℕ → Type 0
+Run Is [] = Unit {0}
+Run Is (x ∷ rest) = Is x × Run Is rest
+
+pub blanks_run : (text : List ℕ) → IsSpace text → Run IsBlank text
+blanks_run _ no_space = tt
+blanks_run _ (one_space byte rest is others) = (is, blanks_run rest others)
+
+pub digits_run : (text : List ℕ) → IsDigits text → Run IsDigit text
+digits_run _ (one_digit byte is) = (is, tt)
+digits_run _ (more_digits byte rest is others) = (is, digits_run rest others)
+
+-- What is left is such bytes and then `rest`.
+abbrev pub RunsTo : (ℕ → Type 0) → (now rest : List ℕ) → Type 0
+RunsTo Is now rest = (left : List ℕ) × (now ≡ left ++ rest) × Run Is left
+
+pub run_step : (Is : ℕ → Type 0) (now next rest : List ℕ) (x : ℕ) → RunsTo Is now rest → NoFirst Is rest → now ≡ x ∷ next → Is x
+    → RunsTo Is next rest
+run_step Is now next rest x ([], all, _) stops starts is = absurd (stops x next (sym all ∙ starts) is)
+run_step Is now next rest x (y ∷ left, all, (_, others)) stops starts is =
+  (left, (first_same x y next (left ++ rest) (sym starts ∙ all)).1, others)
+
+pub run_stop : (Is : ℕ → Type 0) (now rest : List ℕ) → RunsTo Is now rest
+    → (length now < 1) ⊎ ((x : ℕ) × (next : List ℕ) × (now ≡ x ∷ next) × (¬ Is x)) → now ≡ rest
+run_stop Is now rest ([], all, _) _ = all
+run_stop Is now rest (y ∷ left, all, _) (inl brief) = absurd (omega (brief, ap length all))
+run_stop Is now rest (y ∷ left, all, (is, _)) (inr (x, next, starts, other)) =
+  absurd (other (subst Is (sym (first_same x y next (left ++ rest) (sym starts ∙ all)).0) is))
+
+-- `space` and `digits`: every reading of the whole text passes through what is left now.
+abbrev pub SpacePasses : (text now : List ℕ) → Type 0
+SpacePasses text now = (blanks rest : List ℕ) → text ≡ blanks ++ rest → IsSpace blanks → NoFirst IsBlank rest → RunsTo IsBlank now rest
+
+pub space_pass : (text : List ℕ) → SpacePasses text text
+space_pass text blanks rest all is _ = (blanks, all, blanks_run blanks is)
+
+pub space_pass_on : (text now next : List ℕ) (x : ℕ) → SpacePasses text now → now ≡ x ∷ next → IsBlank x → SpacePasses text next
+space_pass_on text now next x passes starts is blanks rest all are stops =
+  run_step IsBlank now next rest x (passes blanks rest all are stops) stops starts is
+
+abbrev pub DigitsPass : (text now : List ℕ) → Type 0
+DigitsPass text now = (used rest : List ℕ) → text ≡ used ++ rest → IsDigits used → NoFirst IsDigit rest → RunsTo IsDigit now rest
+
+pub digits_pass : (text start : List ℕ) (x : ℕ) → text ≡ x ∷ start → DigitsPass text start
+digits_pass text start x starts _ rest all (one_digit y is) stops = ([], (first_same x y start rest (sym starts ∙ all)).1, tt)
+digits_pass text start x starts _ rest all (more_digits y others is more) stops =
+  (others, (first_same x y start (others ++ rest) (sym starts ∙ all)).1, digits_run others more)
+
+pub digits_pass_on : (text now next : List ℕ) (x : ℕ) → DigitsPass text now → now ≡ x ∷ next → IsDigit x → DigitsPass text next
+digits_pass_on text now next x passes starts is used rest all are stops =
+  run_step IsDigit now next rest x (passes used rest all are stops) stops starts is
+
+-- `after`
+split_at : (word : List ℕ) (i y : ℕ) → get_elem? word i ≡ some y → word ≡ take i word ++ (y ∷ drop (suc i) word)
+split_at [] i y at = absurd cc
+split_at (x ∷ word) zero y at = grind
+split_at (x ∷ word) (suc i) y at = ap (λ rest. x ∷ rest) (split_at word i y at)
+
+pub other_word : (word text left rest : List ℕ) (i x y : ℕ) → text ≡ take i word ++ left → left ≡ x ∷ drop 1 left
+    → get_elem? word i ≡ some y → ¬ (x ≡ y) → ¬ (text ≡ word ++ rest)
+other_word word text left rest i x y so_far starts at other all =
+  let whole : take i word ++ (x ∷ drop 1 left) ≡ take i word ++ (y ∷ (drop (suc i) word ++ rest)) =
+    sym (so_far ∙ ap (λ it. take i word ++ it) starts) ∙ all ∙ ap (λ it. it ++ rest) (split_at word i y at)
+    ∙ append_assoc (take i word) (y ∷ drop (suc i) word) rest in
+  other (first_same x y _ _ (cancel (take i word) _ _ whole)).0
+
+-- Four digits are found, whatever follows them.
+same_four : (m n : ℕ) (one two x y : List ℕ) → IsHex4 m one → IsHex4 n two → one ++ x ≡ two ++ y → x ≡ y
+same_four m n _ _ x y (hex4 _ _ _ _ _ _ _ _ _ _ _ _ _) (hex4 _ _ _ _ _ _ _ _ _ _ _ _ _) same = grind only same
+
+pub found_four : (text : List ℕ) (code : ℕ) (digits rest : List ℕ) (found : ℕ) (after : List ℕ) → LeavesOut (IsHex4 found) text after
+    → IsHex4 code digits → text ≡ digits ++ rest → (found ≡ code) × (after ≡ rest)
+found_four text code digits rest found after (used, is, all) is_code whole =
+  (one_code found code used digits after rest is is_code (sym all ∙ whole), same_four found code used digits after rest is is_code (sym all ∙ whole))
+
+-- `string`: every reading of the whole string passes through the bytes that are left.
+abbrev pub StringPasses : (text meaning now : List ℕ) → Type 0
+StringPasses text meaning now = (all used rest : List ℕ) → text ≡ used ++ rest → IsBody rest all used
+    → (more : List ℕ) × (left : List ℕ) × (now ≡ left ++ rest) × IsBody rest more left × (all ≡ meaning ++ more)
+
+pub string_pass : (text : List ℕ) → StringPasses text [] text
+string_pass text all used rest whole is = (all, used, whole, is, refl)
+
+-- What the next byte of a string can be.
+pub data Next (x : ℕ) (next rest more : List ℕ) : Type 0 where
+  the_end : x ≡ 34 → next ≡ rest → more ≡ [] → Next x next rest more
+  a_byte : (others left : List ℕ) → 32 ≤ x → ¬ (x ≡ 34) → ¬ (x ≡ 92) → next ≡ left ++ rest → IsBody rest others left → more ≡ x ∷ others
+      → Next x next rest more
+  an_escape : (code : ℕ) (escape others left : List ℕ) → x ≡ 92 → next ≡ escape ++ (left ++ rest) → IsEscape (left ++ rest) code escape
+      → IsBody rest others left → more ≡ utf8 code ++ others → Next x next rest more
+
+pub string_next : (now next rest more left : List ℕ) (x : ℕ) → now ≡ left ++ rest → now ≡ x ∷ next → IsBody rest more left → Next x next rest more
+string_next now next rest _ _ x all starts ends =
+  let same = first_same x 34 next rest (sym starts ∙ all) in the_end same.0 same.1 refl
+string_next now next rest _ _ x all starts (byte_then byte others left big not_quote not_backslash body) =
+  let same = first_same x byte next (left ++ rest) (sym starts ∙ all) in
+  a_byte others left (subst (λ b. 32 ≤ b) (sym same.0) big) (subst (λ b. ¬ (b ≡ 34)) (sym same.0) not_quote)
+    (subst (λ b. ¬ (b ≡ 92)) (sym same.0) not_backslash) same.1 body (ap (λ b. b ∷ others) (sym same.0))
+string_next now next rest _ _ x all starts (escape_then code escape others left is body) =
+  let same = first_same x 92 next ((escape ++ left) ++ rest) (sym starts ∙ all) in
+  an_escape code escape others left same.0 (same.1 ∙ append_assoc escape left rest) is body refl

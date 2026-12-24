@@ -1,14 +1,12 @@
 -- Why one pass over the events, in order, finds all that the source reached.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.trace.specs use
-    AllBelow, Answers, Explains, Holds, IsCommon, IsLink, Leads, Reached, by_session, by_name, later_in_session,
-    passed_on, took_in
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.trace.specs use Answers, Explains, Holds, Leads, Reached, by_session, by_name, later_in_session, passed_on, took_in
 from Rattle.trace.types use Cause, Event, Session, Source, Through
 from native.List use get_elem?, length, length-append
-from std.Bool use Bool, false, true
+from std.Bool use false, true
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 

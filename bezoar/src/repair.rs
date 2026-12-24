@@ -31,6 +31,10 @@ fn blank() -> Change {
 
 /// The file's bytes, nothing if it isn't there, or why it can't be handled.
 fn look(path: &str) -> Result<Option<Vec<u8>>, String> {
+    // A backup's list has one line for each file, and a line break in a name could forge one.
+    if path.contains(|c: char| c.is_control()) {
+        return Err("has a control character in its name".to_string());
+    }
     let data = match fs::symlink_metadata(path) {
         Ok(data) => data,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -210,6 +214,14 @@ pub fn apply(home: &str, source: &str, plans: &[&FilePlan]) -> io::Result<Done> 
     Ok(done)
 }
 
+/// The IDs of all backups, the oldest first.
+pub fn saved(home: &str) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(backups(home)) else { return Vec::new() };
+    let mut ids: Vec<String> = entries.filter_map(|it| it.ok()).map(|it| it.file_name().to_string_lossy().into_owned()).collect();
+    ids.sort();
+    ids
+}
+
 /// Puts the files back as they were before an undo. A file that was edited since stays as it is.
 pub fn restore(home: &str, id: &str) -> Result<Done, String> {
     if id.is_empty() || id.contains('/') || id.contains("..") {
@@ -222,12 +234,13 @@ pub fn restore(home: &str, id: &str) -> Result<Done, String> {
         return Err(format!("the backup {id} has a format that this version doesn't know"));
     }
     lines.next();
+    let rows: Vec<Vec<&str>> = lines.map(|line| line.splitn(5, ' ').collect()).collect();
+    if rows.iter().any(|row| row.len() != 5) {
+        return Err(format!("the backup {id} is damaged, so nothing was changed"));
+    }
     let mut done = Done { id: id.to_string(), written: Vec::new(), failed: Vec::new() };
-    for line in lines {
-        let parts: Vec<&str> = line.splitn(5, ' ').collect();
-        let &[n, before, after, mode, path] = parts.as_slice() else {
-            return Err(format!("the backup {id} is damaged"));
-        };
+    for row in rows {
+        let &[n, before, after, mode, path] = row.as_slice() else { continue };
         let mode = u32::from_str_radix(mode, 8).unwrap_or(USUAL_MODE);
         let saved = |kind: &str, state: &str| -> Result<Option<Vec<u8>>, String> {
             if state == "none" {

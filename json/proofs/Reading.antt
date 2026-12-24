@@ -1,12 +1,12 @@
 -- Why the loops of the reader follow the grammar. Each loop keeps a promise: whatever the rest of the text turns out to
 -- mean, what was read so far goes in front of it.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌≤◌
 from Rattle.json.specs.Texts use
     IsBody, IsDigit, IsDigits, IsEscape, IsSpace, LeavesOut, byte_then, ends, escape_then, more_digits,
     no_space, one_digit, one_space, utf8
 from std.List use List, [], append_assoc, append-nil, ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌⊎◌
+from std.Logic use ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 -- Blanks: the loop has left out `used`, which is all blanks.

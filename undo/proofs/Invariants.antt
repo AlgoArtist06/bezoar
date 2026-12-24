@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ◌-◌, ◌≤◌
 from Rattle.bytes.specs use piece
 from Rattle.undo.crate.given use push_piece-given, take_back-given, take_back_all-given, take_out_all-given
 from Rattle.undo.crate.proofs.Changes use BackTo, NoneOut

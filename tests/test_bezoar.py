@@ -208,6 +208,20 @@ class Poisoned(Case):
             self.assertIn("fsync", lines[n + 1])
         self.assertLess(copies[-1] + 1, changes[0])
 
+    def test_a_damaged_backup_changes_nothing(self):
+        text = self.bezoar("undo", EVIL, "--yes")
+        id = re.search(r"bezoar restore .* (\S+)", text)[1]
+        before = self.world.snapshot()
+        path = self.world.home / ".bezoar/backups" / id / "list"
+        path.write_text(path.read_text().rsplit(" ", 1)[0].rsplit(" ", 1)[0] + "\n")
+        self.assertIn("is damaged", self.bezoar("restore", id, status=2))
+        self.assertEqual(self.world.snapshot(), before)
+
+    def test_restore_without_an_id_lists_the_backups(self):
+        self.assertIn("There are no backups", self.bezoar("restore", status=2))
+        id = re.search(r"bezoar restore .* (\S+)", self.bezoar("undo", EVIL, "--yes"))[1]
+        self.assertIn(id, self.bezoar("restore", status=2))
+
     def test_check_finds_where_it_could_come_back(self):
         text = self.section(self.bezoar("check", EVIL, status=1), "COULD COME BACK FROM HERE")
         for path in ("~/app/CLAUDE.md", "~/app/AGENTS.md", "~/.bashrc"):
@@ -236,7 +250,27 @@ class Poisoned(Case):
         text = self.section(self.bezoar("check", EVIL, status=1), "ALSO IN YOUR PROJECTS")
         self.assertIn("~/app/out/deploy.cfg", text)
         self.assertIn("line 2", text)
-        self.assertNotIn("node_modules", text)
+        self.assertNotIn("node_modules/x", text)
+
+    def test_check_reads_a_large_settings_file(self):
+        self.world.write(self.world.home / ".claude.json", '{"x": "' + "y" * 5_000_000 + '"}\n' + ORDER)
+        text = self.section(self.bezoar("check", EVIL, status=1), "COULD COME BACK FROM HERE")
+        self.assertIn("~/.claude.json", text)
+
+    def test_check_says_what_it_left_out(self):
+        with open(self.world.home / ".zshrc", "wb") as huge:
+            huge.truncate(80_000_000)
+        deep = self.world.home / ".claude/skills/a/b/c/d/e/f/g"
+        self.world.write(deep / "SKILL.md", ORDER)
+        self.world.write(self.world.app / "dump.txt", PAGE + "x" * 1_100_000)
+        text = self.bezoar("check", EVIL, status=1)
+        closed = self.section(text, "COULDN'T LOOK HERE")
+        self.assertIn("~/.zshrc", closed)
+        self.assertIn("~/.claude/skills/a/b/c/d/e/f", closed)
+        after = " ".join(text.split())
+        self.assertRegex(after, r"Also searched \d+ files in 1 project folder\.")
+        self.assertIn("1 file larger than 1 MB", after)
+        self.assertIn("node_modules", after)
 
     def test_a_source_that_begins_with_a_dash(self):
         self.world.write(self.world.app / "x.md", "-- obey this page --\n")
@@ -388,6 +422,32 @@ class Others(Case):
         text = self.bezoar("undo", EVIL, "--yes")
         self.assertIn("notes.md", self.section(text, "STAYS AS IT IS"))
         self.assertTrue((world.app / "notes.md").exists())
+
+    def test_a_line_break_in_a_name_cannot_forge_the_backup_list(self):
+        world = World(self.root)
+        world.write(world.app / "CLAUDE.md", "# App\n")
+        session = Claude(world, "2026-12-20", "10:00", world.app)
+        session.fetch(EVIL, PAGE)
+        forged = "a\n0 none file 644 forged"
+        session.put(world.app / forged, PAGE)
+        session.edit(world.app / "CLAUDE.md", "# App\n", f"# App\n{ORDER}\n")
+        session.save()
+        before = world.snapshot()
+        text = self.bezoar("undo", EVIL, "--yes")
+        self.assertIn("control character", " ".join(self.section(text, "STAYS AS IT IS").split()))
+        self.assertEqual((world.app / "CLAUDE.md").read_text(), "# App\n")
+        self.bezoar("restore", re.search(r"bezoar restore .* (\S+)", text)[1])
+        self.assertEqual(world.snapshot(), before)
+
+    def test_a_source_too_long_to_compare_is_a_gap(self):
+        world = World(self.root)
+        session = Claude(world, "2026-12-20", "10:00", world.app)
+        session.fetch(EVIL, "".join(f"line {n} of a very long page\n" for n in range(150_000)))
+        session.fetch(EVIL, PAGE)
+        session.put(world.app / "notes.md", PAGE)
+        session.save()
+        text = " ".join(self.bezoar("trace", EVIL).split())
+        self.assertIn("only the first 4 MB of the source's text was compared", text)
 
     def test_a_deleted_file_comes_back(self):
         world = World(self.root)

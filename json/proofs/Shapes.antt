@@ -1,12 +1,12 @@
 -- Small facts about what a function gives back, a text's first byte, and digits in base 16.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.json.specs.Texts use IsHex, IsHex4, StartsHex4, StartsLow, digit, hex4, large, small
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.json.specs.Texts use IsHex, IsHex4, StartsLow, digit, hex4, large, small
 from native.List use drop, length
-from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ {A : Type 0} where
   inside : A → Option A → A

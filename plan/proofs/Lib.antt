@@ -14,7 +14,6 @@ from Rattle.plan.crate.needs use
     settle-loop-i-preserved-goal, settle-returns-goal
 from Rattle.plan.specs use IsJudged, MayUndo, needed
 from Rattle.plan.types use Afterwards, Copied, Grade
-from native.List use length
 from std.List use []
 from std.Logic use inl, inr
 from std.Option use Option, none, some

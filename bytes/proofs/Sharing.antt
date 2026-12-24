@@ -1,13 +1,13 @@
 -- Why the search for a shared fragment misses none.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.bytes.specs use IsIn, IsIndex, IsPieceIn, IsShared, SamePiece, SharedAt, bucket, piece, telling
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.bytes.specs use IsIn, IsIndex, IsPieceIn, IsShared, SharedAt, bucket, piece, telling
 from native.List use get_elem?, length
-from std.Bool use Bool, false, true
+from std.Bool use false
 from std.List use List
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Option use none, some
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 -- No place of the bucket holds the fragment, so no place of the text does.
 pub none_in_bucket : (one text home : List ℕ) (buckets : List (List ℕ)) (i size : ℕ) → IsIndex text buckets

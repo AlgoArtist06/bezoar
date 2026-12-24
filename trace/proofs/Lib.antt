@@ -5,20 +5,17 @@ pub mod Laws
 pub mod Reach
 pub mod Steps
 
-from Prim.Native.Nat use suc, ℕ, ◌<◌
+from Prim.Native.Nat use suc
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.trace.crate.needs use
     common-loop-i-preserved-goal, common-returns-goal, explain-loop-i-preserved-goal, link-in_bounds-events-goal, link-loop-k-preserved-goal,
     link-returns-goal, link-returns-in-Some-goal, link-returns-then-session-session-goal
 from Rattle.trace.specs use IsCommon, IsLink
-from std.List use ◌++◌, ◌∷◌, []
 from Reach use SoFar
 from Steps use
     NoneLeads, NoneShared, Settles, adds_cause, settles_direct, settles_linked, by_name_read, by_same_session, leads_no_more, none_leads, shares_no_more, shares_none
-from native.List use length
 from std.Logic use inl, inr
-from std.Option use none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (with_elements)
 

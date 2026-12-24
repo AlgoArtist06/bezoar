@@ -1,13 +1,13 @@
 -- Lemmas on pieces of a text, for loops that compare byte by byte.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.bytes.specs use IsIn, OnlyAt, StandsAlone, StandsAt, bucket, distinct, hash_from, is_in, piece
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.bytes.specs use OnlyAt, StandsAlone, StandsAt, bucket, distinct, hash_from, is_in, piece
 from native.Bool use eqb
-from native.List use drop, get_elem?, length, length-append, length-drop, length-take, take
-from std.Bool use Bool, cond, false, true, ◌||◌
-from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from native.List use drop, get_elem?, length, length-drop, length-take, take
+from std.Bool use cond, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ {ℓ} {A : Type ℓ} where

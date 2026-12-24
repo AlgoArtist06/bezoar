@@ -36,6 +36,15 @@ BUGS = [
     ("json", "a control character is allowed in a string", "0..=0x1f => return None,", "0..=0x1e => return None,"),
     ("json", "text after the value is ignored", "if rest.is_empty() { Some(value) } else { None }", "if rest.is_empty() { Some(value) } else { Some(value) }"),
     ("json", "a pair of surrogates gives the wrong character", "(first - 0xd800) * 0x400", "(first - 0xd800) * 0x200"),
+    ("json", "an escaped slash is refused", "        b'/' => return Some(0x2f),\n", ""),
+    ("json", "a tab isn't taken for a blank", "b' ' | b'\\t' | b'\\n' | b'\\r')", "b' ' | b'\\n' | b'\\r')"),
+    ("json", "a number with a capital E is refused", "[b'e' | b'E', power @ ..]", "[b'e', power @ ..]"),
+    ("json", "an exponent with a plus sign is refused", "[b'+' | b'-', rest @ ..] = power", "[b'-', rest @ ..] = power"),
+    ("json", "a lone surrogate is refused", "        return Some((0xfffd, rest));", "        return None;"),
+    ("json", "an empty list is refused", "    if let [b']', rest @ ..] = space(text) {\n        return Some((items, rest));", "    if let [b']', ..] = space(text) {\n        return None;"),
+    ("json", "a value is refused one level too early", "    if depth == 0 {", "    if depth <= 1 {"),
+    ("json", "every number is refused", "    let rest = number(text)?;\n    Some((Json::Number(before(text, rest)), rest))", "    let _rest = number(text)?;\n    None"),
+    ("json", "nothing is ever read", "if rest.is_empty() { Some(value) } else { None }", "if rest.is_empty() { None } else { None }"),
 ]  # fmt: skip
 
 

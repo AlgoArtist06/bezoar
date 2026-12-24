@@ -1,6 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod Covering
+pub mod Finding
+pub mod Fitting
 pub mod Nesting
 pub mod Pieces
 pub mod Reading
@@ -8,26 +11,37 @@ pub mod Shapes
 pub mod Strings
 
 use Rattle.json.crate.needs as needs
-from Nesting use FieldsSoFar, ItemsSoFar, fields_comma, fields_end, fields_start, items_comma, items_end, items_start, no_fields, no_items
-from Pieces use copy_is_used, nothing_left, both, element_is, name_is, number_is, short_is, text_is, unicode_is, used_is, used_length, whole_digits
-from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from Covering use
+    FieldsPass, ItemsPass, fields_of_same, items_of_same, list_shape, next_field, next_item, object_shape, parts_of, value_begins
+from Fitting use
+    a_pair, after_u, arm_of, escaped, fields_from, fits_fields, fits_items, items_from, itself, name_parts, no_blank, no_digit, not_none,
+    number_parts, only_high, only_low, same_some, signed_power, closes, has_fields, has_items, not_other, only_false, only_list, only_null,
+    only_object, only_text, only_true, value_first
+from Finding use
+    StringPasses, a_byte, an_escape, cancel, digits_pass, digits_pass_on, first_same, found_four, other_word, run_stop, same_ref,
+    space_pass, space_pass_on, string_next, the_end
+from Nesting use FieldsSoFar, ItemsSoFar, fields_then, items_then, then_field, then_no_field, then_none, then_one, fields_comma, fields_end, fields_start, items_comma, items_end, items_start, no_fields, no_items
+from Pieces use copy_is_used, nothing_left, both, element_is, name_is, number_is, short_is, text_is, unicode_is, used_is, whole_digits
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use with_elements
 from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
 from Rattle.json.specs.Texts use
-    IsBody, IsDigits, IsEscape, IsExponent, IsFraction, IsHex, IsHex4, IsNumber, IsShort, IsSign, IsSpace, IsString, IsUnicode, IsWhole,
-    LeavesOut, backslash, backspace, carriage_return, exponent, form_feed, fraction, hex4, line_feed, lone_high, lone_low, minus,
-    no_exponent, no_fraction, no_sign, only_zero, pair, plain, quote, signed_exponent, slash, tab, utf8
-from Rattle.json.specs.Values use IsName, IsElement, IsJson, IsList, IsObject, IsValue, is_false, is_null, is_number, is_true
-from Rattle.json.types use Json, Null, Number, Text
-from Rattle.json.types use Bool as IsTruth
+    IsBlank, IsBody, IsDigit, IsEscape, IsExponent, IsFraction, IsHex, IsHex4, IsShort, IsUnicode, IsWhole, LeavesOut, backslash, backspace,
+    carriage_return, exponent, form_feed, fraction, hex4, line_feed, lone_high, lone_low, minus, no_exponent, no_fraction, no_sign,
+    only_zero, pair, plain, quote, signed_exponent, slash, tab, utf8
+from Rattle.json.specs.Values use AllFieldsFit, AllFit, Fits, IsName, IsElement, IsJson, IsList, IsObject, IsValue, fields_of, items_of, is_false, is_null, is_number, is_true
+from Rattle.json.types use
+    Json-Object-pair-list-cons, Json-Object-pair-list-nil, Json-Object-pair-make, Json-list-cons, Json-list-nil, Number, Object, Text
+from Rattle.json.types use List as ListOf
 from Reading use SoFar, digits_start, digits_step, space_starts, space_step, string_byte, string_ends, string_escape, string_starts
 from Shapes use cut, cut_two, given, given_both, hex_of, not_low, other_first
 from Strings use body_anywhere, short_small
-from native.List use drop, get_elem?, length, take, take-length, take_of_length-le
+from native.Bool use eqb
+from native.List use length, take, take_of_length-le
 from std.Bool use false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Logic use inl, inr
-from std.Option use Option, none, some
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (with_elements, take_next, items_start, fields_start, string_starts)
@@ -161,28 +175,31 @@ push_utf8-returns known =
 -- ---- Blanks and numbers
 
 pub space-blanks-init {𝓁} : needs.space-blanks-init-goal {𝓁}
-space-blanks-init known = space_starts known.args.text.now
+space-blanks-init known = (space_starts known.args.text.now, space_pass known.args.text.now)
 
 pub space-blanks-preserved {𝓁} : needs.space-blanks-preserved-goal {𝓁}
 space-blanks-preserved known =
-  space_step known.args.text.now known.blanks.text.now known.middle-rest.result.now known.element-text.value known.blanks.invariant
-    (known.element-text.starts ∙ ap (λ it. known.element-text.value ∷ it) known.middle-rest.ensures.rest)
-    (elim known.matches!match-byte.branch [
-        inl way ↦ elim way.matches!in_32.is [ inl a ↦ inl a | inr b ↦ inr b ]
+  let starts = cut known.blanks.text.now _ _ known.element-text.value known.element-text.starts refl known.middle-rest.ensures.rest in
+  let blank : IsBlank known.element-text.value =
+    elim known.matches!match-byte.branch [
+        inl way ↦ way.matches!in_32.is
       | inr way ↦ absurd (let clash : true ≡ false = sym known.if-not-matches.is ∙ way.value-is in cc)
-      ])
+      ] in
+  (space_step known.args.text.now known.blanks.text.now known.middle-rest.result.now known.element-text.value known.blanks.invariant.0 starts blank,
+    space_pass_on known.args.text.now known.blanks.text.now known.middle-rest.result.now known.element-text.value known.blanks.invariant.1 starts blank)
 
 pub digits-digits-init {𝓁} : needs.digits-digits-init-goal {𝓁}
 digits-digits-init known =
-  digits_start known.args.text.now known.middle-start.result.now known.element-text.value
-    (known.element-text.starts ∙ ap (λ it. known.element-text.value ∷ it) known.middle-start.ensures.rest)
-    (known.if-first-lt48.is, known.if-first-gt57.is)
+  let starts = cut known.args.text.now _ _ known.element-text.value known.element-text.starts refl known.middle-start.ensures.rest in
+  (digits_start known.args.text.now known.middle-start.result.now known.element-text.value starts (known.if-first-lt48.is, known.if-first-gt57.is),
+    digits_pass known.args.text.now known.middle-start.result.now known.element-text.value starts)
 
 pub digits-digits-preserved {𝓁} : needs.digits-digits-preserved-goal {𝓁}
 digits-digits-preserved known =
-  digits_step known.args.text.now known.digits.left.now known.middle-rest.result.now known.element-left.value known.digits.invariant
-    (known.element-left.starts ∙ ap (λ it. known.element-left.value ∷ it) known.middle-rest.ensures.rest)
-    (known.if-byte-lt48.is, known.if-byte-gt57.is)
+  let starts = cut known.digits.left.now _ _ known.element-left.value known.element-left.starts refl known.middle-rest.ensures.rest in
+  let digit : IsDigit known.element-left.value = (known.if-byte-lt48.is, known.if-byte-gt57.is) in
+  (digits_step known.args.text.now known.digits.left.now known.middle-rest.result.now known.element-left.value known.digits.invariant.0 starts digit,
+    digits_pass_on known.args.text.now known.digits.left.now known.middle-rest.result.now known.element-left.value known.digits.invariant.1 starts digit)
 
 pub sign-returns-then-text-eq45 {𝓁} : needs.sign-returns-then-text-eq45-goal {𝓁}
 sign-returns-then-text-eq45 known =
@@ -268,7 +285,7 @@ before-loop-i-preserved known =
 pub string-returns-in_34 {𝓁} : needs.string-returns-in_34-goal {𝓁}
 string-returns-in_34 known =
   given_both (λ meaning rest. LeavesOut (IsBody rest.now meaning) known.args.text.now rest.now) _ _
-    (string_ends known.args.text.now known.bytes.meaning known.bytes.left.now known.middle-rest.result.now known.bytes.invariant
+    (string_ends known.args.text.now known.bytes.meaning known.bytes.left.now known.middle-rest.result.now known.bytes.invariant.0
       (cut known.bytes.left.now _ _ 34 known.element-left.starts known.in_34.is known.middle-rest.ensures.rest))
 
 pub string-bytes-preserved {𝓁} : needs.string-bytes-preserved-goal {𝓁}
@@ -277,16 +294,40 @@ string-bytes-preserved known =
   let meaning = known.bytes.meaning in
   let now = known.bytes.left.now in
   let rest = known.middle-rest.result.now in
+  let x = known.element-left.value in
+  let (so_far, passes) = known.bytes.invariant in
+  let starts = cut now _ _ x known.element-left.starts refl known.middle-rest.ensures.rest in
   elim known.after-match-byte.branch [
-      inl way ↦ coe 1 0 (i. SoFar text ((way.meaning-is ∙ way.push_utf8.ensures.value) i) ((way.left-is i).now))
-        (string_escape text meaning now rest way.in_ok-code.field-0.1.now way.in_ok-code.field-0.0 known.bytes.invariant
-          (cut now _ _ 92 known.element-left.starts way.in_92.is known.middle-rest.ensures.rest)
-          (way.escape-code.ensures.value _ _ way.in_ok-code.is).1)
-    | inr way ↦ coe 1 0 (i. SoFar text ((way.meaning-is ∙ way.push.ensures.value) i) ((way.left-is i).now))
-        (string_byte text meaning now rest known.element-left.value known.bytes.invariant
-          (cut now _ _ known.element-left.value known.element-left.starts refl known.middle-rest.ensures.rest)
-          (elim way.not-then-byte-ge0.branch [ inl it ↦ absurd (omega only it.if-byte-ge0.is) | inr it ↦ omega only it.if-byte-le31.is ])
-          way.in_default.is.0 way.in_default.is.1.0)
+      inl way ↦
+        let code = way.in_ok-code.field-0.0 in
+        let left = way.in_ok-code.field-0.1 in
+        let quote = cut now _ _ 92 known.element-left.starts way.in_92.is known.middle-rest.ensures.rest in
+        coe 1 0 (i. SoFar text ((way.meaning-is ∙ way.push_utf8.ensures.value) i) ((way.left-is i).now) × StringPasses text ((way.meaning-is ∙ way.push_utf8.ensures.value) i) ((way.left-is i).now))
+          (string_escape text meaning now rest left.now code so_far quote (way.escape-code.ensures.value _ _ way.in_ok-code.is).1,
+            λ all used end whole body.
+              let (more, tail, now_is, more_body, all_is) = passes all used end whole body in
+              elim (string_next now rest end more tail x now_is starts more_body) [
+                  the_end quote_is _ _ ↦ absurd (let clash : 92 ≡ 34 = sym way.in_92.is ∙ quote_is in omega only clash)
+                | a_byte _ _ _ _ not_backslash _ _ _ ↦ absurd (not_backslash way.in_92.is)
+                | an_escape other escape others last _ rest_is means others_body more_is ↦
+                    let found = way.escape-code.ensures.complete other escape (record { now = last ++ end }) rest_is means (λ _ _ _ it. it) in
+                    let same = same_some _ _ (sym way.in_ok-code.is ∙ found) in
+                    (others, last, (λ i. (same i).1.now), others_body,
+                      all_is ∙ ap (λ it. meaning ++ it) (more_is ∙ λ i. utf8 (sym same i).0 ++ others) ∙ sym (append_assoc meaning (utf8 code) others))
+                ])
+    | inr way ↦
+        let big : 32 ≤ x = elim way.not-then-byte-ge0.branch [ inl it ↦ absurd (omega only it.if-byte-ge0.is) | inr it ↦ omega only it.if-byte-le31.is ] in
+        coe 1 0 (i. SoFar text ((way.meaning-is ∙ way.push.ensures.value) i) ((way.left-is i).now) × StringPasses text ((way.meaning-is ∙ way.push.ensures.value) i) ((way.left-is i).now))
+          (string_byte text meaning now rest x so_far starts big way.in_default.is.0 way.in_default.is.1.0,
+            λ all used end whole body.
+              let (more, tail, now_is, more_body, all_is) = passes all used end whole body in
+              elim (string_next now rest end more tail x now_is starts more_body) [
+                  the_end quote_is _ _ ↦ absurd (way.in_default.is.0 quote_is)
+                | a_byte others last _ _ _ rest_is others_body more_is ↦
+                    (others, last, rest_is, others_body,
+                      all_is ∙ ap (λ it. meaning ++ it) more_is ∙ sym (append_assoc meaning [ x ] others))
+                | an_escape _ _ _ _ backslash_is _ _ _ _ ↦ absurd (way.in_default.is.1.0 backslash_is)
+                ])
     ]
 
 pub name-returns {𝓁} : needs.name-returns-goal {𝓁}
@@ -327,16 +368,33 @@ list-returns-then-rest-eq93 known =
   given_both (λ items rest. LeavesOut (IsList items) known.args.text.now rest.now) _ _
     (subst (λ items. LeavesOut (IsList items) known.args.text.now rest) (sym known.push.ensures.value)
       (items_end known.args.text.now known.items.left.now known.in_ok-item.field-0.1.now rest known.items.items known.in_ok-item.field-0.0
-        known.items.invariant (known.element-item.ensures.value _ _ known.in_ok-item.is)
+        known.items.invariant.0 (known.element-item.ensures.value _ _ known.in_ok-item.is)
         (cut known.in_ok-item.field-0.1.now _ _ 93 known.element-rest.starts known.if-rest-eq93.is known.middle-rest-then-rest-eq93.ensures.rest)))
 
 pub list-items-preserved {𝓁} : needs.list-items-preserved-goal {𝓁}
 list-items-preserved known =
+  let depth = known.args.depth in
+  let text = known.args.text.now in
+  let now = known.items.left.now in
+  let left = known.in_ok-item.field-0.1.now in
+  let item = known.in_ok-item.field-0.0 in
   let rest = known.middle-rest-then-rest-eq44.result.now in
-  subst (λ items. ItemsSoFar known.args.text.now items rest) (sym known.push.ensures.value)
-    (items_comma known.args.text.now known.items.left.now known.in_ok-item.field-0.1.now rest known.items.items known.in_ok-item.field-0.0
-      known.items.invariant (known.element-item.ensures.value _ _ known.in_ok-item.is)
-      (cut known.in_ok-item.field-0.1.now _ _ 44 known.element-rest.starts known.if-rest-eq44.is known.middle-rest-then-rest-eq44.ensures.rest))
+  let (so_far, passes) = known.items.invariant in
+  let comma = cut left _ _ 44 known.element-rest.starts known.if-rest-eq44.is known.middle-rest-then-rest-eq44.ensures.rest in
+  let passes_on : ItemsPass depth text (known.items.items ++ [ item ]) rest = λ whole used end all are fit.
+    let (more, tail, now_is, more_are, more_fit, whole_is) = passes whole used end all are fit in
+    let next = next_item depth now end more tail now_is more_are more_fit in
+    let same = same_some _ _ (sym known.in_ok-item.is
+      ∙ known.element-item.ensures.complete next.item next.used (record { now = next.after }) next.all (next.is_item, next.fits) next.stops) in
+    elim next.then [
+        inl (after_is, _) ↦ absurd (let clash = (first_same 44 93 rest end (sym comma ∙ (λ i. (same i).1.now) ∙ after_is)).0 in omega only clash)
+      | inr (others, last, after_is, others_are, others_fit, more_is) ↦
+          (others, last, (first_same 44 44 rest (last ++ end) (sym comma ∙ (λ i. (same i).1.now) ∙ after_is)).1, others_are, others_fit,
+            whole_is ∙ ap (items_then known.items.items) (more_is ∙ λ i. Json-list-cons (sym same i).0 others)
+            ∙ sym (then_one known.items.items item others))
+      ] in
+  subst (λ items. ItemsSoFar text items rest × ItemsPass depth text items rest) (sym known.push.ensures.value)
+    (items_comma text now left rest known.items.items item so_far (known.element-item.ensures.value _ _ known.in_ok-item.is) comma, passes_on)
 
 pub object-returns-then-space-eq125 {𝓁} : needs.object-returns-then-space-eq125-goal {𝓁}
 object-returns-then-space-eq125 known =
@@ -351,18 +409,41 @@ object-returns-then-rest-eq125 known =
   given_both (λ fields rest. LeavesOut (IsObject fields) known.args.text.now rest.now) _ _
     (subst (λ fields. LeavesOut (IsObject fields) known.args.text.now rest) (sym known.push.ensures.value)
       (fields_end known.args.text.now known.fields.left.now known.in_ok-name.field-0.1.now known.in_ok-item.field-0.1.now rest
-        known.in_ok-name.field-0.0 known.fields.fields known.in_ok-item.field-0.0 known.fields.invariant
+        known.in_ok-name.field-0.0 known.fields.fields known.in_ok-item.field-0.0 known.fields.invariant.0
         (known.name-name.ensures.value _ _ known.in_ok-name.is) (known.element-item.ensures.value _ _ known.in_ok-item.is)
         (cut known.in_ok-item.field-0.1.now _ _ 125 known.element-rest.starts known.if-rest-eq125.is known.middle-rest-then-rest-eq125.ensures.rest)))
 
 pub object-fields-preserved {𝓁} : needs.object-fields-preserved-goal {𝓁}
 object-fields-preserved known =
+  let depth = known.args.depth in
+  let text = known.args.text.now in
+  let now = known.fields.left.now in
+  let middle = known.in_ok-name.field-0.1.now in
+  let left = known.in_ok-item.field-0.1.now in
+  let name = known.in_ok-name.field-0.0 in
+  let item = known.in_ok-item.field-0.0 in
   let rest = known.middle-rest-then-rest-eq44.result.now in
-  subst (λ fields. FieldsSoFar known.args.text.now fields rest) (sym known.push.ensures.value)
-    (fields_comma known.args.text.now known.fields.left.now known.in_ok-name.field-0.1.now known.in_ok-item.field-0.1.now rest
-      known.in_ok-name.field-0.0 known.fields.fields known.in_ok-item.field-0.0 known.fields.invariant
-      (known.name-name.ensures.value _ _ known.in_ok-name.is) (known.element-item.ensures.value _ _ known.in_ok-item.is)
-      (cut known.in_ok-item.field-0.1.now _ _ 44 known.element-rest.starts known.if-rest-eq44.is known.middle-rest-then-rest-eq44.ensures.rest))
+  let (so_far, passes) = known.fields.invariant in
+  let comma = cut left _ _ 44 known.element-rest.starts known.if-rest-eq44.is known.middle-rest-then-rest-eq44.ensures.rest in
+  let passes_on : FieldsPass depth text (known.fields.fields ++ [ (name, item) ]) rest = λ whole used end all are fit.
+    let (more, tail, now_is, more_are, more_fit, whole_is) = passes whole used end all are fit in
+    let next = next_field depth now end more tail now_is more_are more_fit in
+    let named = same_some _ _ (sym known.in_ok-name.is
+      ∙ known.name-name.ensures.complete next.name next.before (record { now = next.used ++ next.after }) next.all next.is_name (λ _ _ _ it. it)) in
+    let same = same_some _ _ (sym known.in_ok-item.is
+      ∙ known.element-item.ensures.complete next.item next.used (record { now = next.after }) (λ i. (named i).1.now) (next.is_item, next.fits) next.stops) in
+    elim next.then [
+        inl (after_is, _) ↦ absurd (let clash = (first_same 44 125 rest end (sym comma ∙ (λ i. (same i).1.now) ∙ after_is)).0 in omega only clash)
+      | inr (others, last, after_is, others_are, others_fit, more_is) ↦
+          (others, last, (first_same 44 44 rest (last ++ end) (sym comma ∙ (λ i. (same i).1.now) ∙ after_is)).1, others_are, others_fit,
+            whole_is
+            ∙ ap (fields_then known.fields.fields)
+              (more_is ∙ λ i. Json-Object-pair-list-cons (Json-Object-pair-make (sym named i).0 (sym same i).0) others)
+            ∙ sym (then_field known.fields.fields (name, item) others))
+      ] in
+  subst (λ fields. FieldsSoFar text fields rest × FieldsPass depth text fields rest) (sym known.push.ensures.value)
+    (fields_comma text now middle left rest name known.fields.fields item so_far (known.name-name.ensures.value _ _ known.in_ok-name.is)
+        (known.element-item.ensures.value _ _ known.in_ok-item.is) comma, passes_on)
 
 pub value-returns-in_110 {𝓁} : needs.value-returns-in_110-goal {𝓁}
 value-returns-in_110 known =
@@ -405,3 +486,522 @@ parse-returns known value same =
           (sym way.value-is ∙ same)
     | inr way ↦ absurd (let clash : none ≡ some value = sym way.value-is ∙ same in cc)
     ]
+
+-- ---- Nothing that is there is missed: digits, words and numbers
+
+pub space-returns-then-not-matches-clause-complete {𝓁} : needs.space-returns-then-not-matches-clause-complete-goal {𝓁}
+space-returns-then-not-matches-clause-complete known blanks rest all is stops =
+  let starts = cut known.blanks.text.now _ _ known.element-text.value known.element-text.starts refl known.middle-rest.ensures.rest in
+  same_ref _ rest (run_stop IsBlank known.blanks.text.now rest.now (known.blanks.invariant.1 blanks rest.now all is stops)
+    (inr (known.element-text.value, _, starts, elim known.matches!match-byte.branch [
+        inl way ↦ absurd (let clash : false ≡ true = sym known.if-not-matches.is ∙ way.value-is in cc)
+      | inr way ↦ no_blank known.element-text.value way.matches!in_default.is
+      ])))
+
+pub digits-returns-then-byte-gt57-clause-complete {𝓁} : needs.digits-returns-then-byte-gt57-clause-complete-goal {𝓁}
+digits-returns-then-byte-gt57-clause-complete known used rest all is stops =
+  let starts = cut known.digits.left.now _ _ known.element-left.value known.element-left.starts refl known.middle-rest.ensures.rest in
+  ap some (same_ref _ rest (run_stop IsDigit known.digits.left.now rest.now (known.digits.invariant.1 used rest.now all is stops)
+    (inr (known.element-left.value, _, starts, no_digit known.element-left.value (elim known.after-if-byte-lt48-then-len-ge1.branch [
+        inl way ↦ inl way.if-byte-lt48.is
+      | inr way ↦ inr way.if-byte-gt57.is
+      ])))))
+
+pub after-returns-then-byte-word-clause-complete {𝓁} : needs.after-returns-then-byte-word-clause-complete-goal {𝓁}
+after-returns-then-byte-word-clause-complete known rest all =
+  absurd (other_word known.args.word.now known.args.text.now known.loop-i.left.now rest.now known.loop-i.i known.element-left.value
+    known.element-word.value known.loop-i.invariant.1 known.element-left.starts known.element-word.is known.if-byte-word.is all)
+
+pub after-returns-clause-complete {𝓁} : needs.after-returns-clause-complete-goal {𝓁}
+after-returns-clause-complete known rest all =
+  let whole = known.loop-i.invariant.1
+    ∙ ap (λ it. it ++ known.loop-i.left.now) (take_of_length-le known.args.word.now (omega only (known.loop-i-test.is, known.len.ensures.value))) in
+  ap some (same_ref _ rest (cancel known.args.word.now _ _ (sym whole ∙ all)))
+
+pub exponent-returns-then-power-eq45-clause-complete {𝓁} : needs.exponent-returns-then-power-eq45-clause-complete-goal {𝓁}
+exponent-returns-then-power-eq45-clause-complete known used rest all is stops =
+  let letter = known.element-text.value in
+  let sign = known.element-power.value in
+  let (digits, after_is, are) = signed_power known.args.text.now known.middle-power.result.now known.middle-rest.result.now used rest.now letter sign
+    (cut known.args.text.now _ _ letter known.element-text.starts refl known.middle-power.ensures.rest)
+    (cut known.middle-power.result.now _ _ sign known.element-power.starts refl known.middle-rest.ensures.rest)
+    (elim known.after-if-text-eq101.branch [ inl way ↦ inl way.if-text-eq101.is | inr way ↦ inr way.if-text-eq69.is ])
+    (elim known.after-if-power-eq43.branch [ inl way ↦ inl way.if-power-eq43.is | inr way ↦ inr way.if-power-eq45.is ]) all is stops in
+  known.digits.ensures.complete digits rest after_is are λ x tail it digit. stops x tail it (inl digit)
+
+pub number-returns-in_err-rest-clause-complete {𝓁} : needs.number-returns-in_err-rest-clause-complete-goal {𝓁}
+number-returns-in_err-rest-clause-complete known used rest all is stops =
+  let it = number_parts known.args.text.now used rest.now all is stops in
+  let signed = known.sign.ensures.complete it.sign (record { now = it.whole ++ (it.part ++ (it.power ++ rest.now)) }) it.all it.is_sign it.after_sign in
+  absurd (not_none _ _ known.in_err-rest.is
+    (known.whole-rest.ensures.complete it.whole (record { now = it.part ++ (it.power ++ rest.now) }) (λ i. (signed i).now) it.is_whole it.after_whole))
+
+pub number-returns-in_err-rest-2-clause-complete {𝓁} : needs.number-returns-in_err-rest-2-clause-complete-goal {𝓁}
+number-returns-in_err-rest-2-clause-complete known used rest all is stops =
+  let it = number_parts known.args.text.now used rest.now all is stops in
+  let signed = known.sign.ensures.complete it.sign (record { now = it.whole ++ (it.part ++ (it.power ++ rest.now)) }) it.all it.is_sign it.after_sign in
+  let whole = same_some _ _ (sym known.in_ok-rest.is
+    ∙ known.whole-rest.ensures.complete it.whole (record { now = it.part ++ (it.power ++ rest.now) }) (λ i. (signed i).now) it.is_whole it.after_whole) in
+  absurd (not_none _ _ known.in_err-rest-2.is
+    (known.fraction-rest.ensures.complete it.part (record { now = it.power ++ rest.now }) (λ i. (whole i).now) it.is_part it.after_part))
+
+pub number-returns-clause-complete {𝓁} : needs.number-returns-clause-complete-goal {𝓁}
+number-returns-clause-complete known used rest all is stops =
+  let it = number_parts known.args.text.now used rest.now all is stops in
+  let signed = known.sign.ensures.complete it.sign (record { now = it.whole ++ (it.part ++ (it.power ++ rest.now)) }) it.all it.is_sign it.after_sign in
+  let whole = same_some _ _ (sym known.in_ok-rest.is
+    ∙ known.whole-rest.ensures.complete it.whole (record { now = it.part ++ (it.power ++ rest.now) }) (λ i. (signed i).now) it.is_whole it.after_whole) in
+  let part = same_some _ _ (sym known.in_ok-rest-2.is
+    ∙ known.fraction-rest.ensures.complete it.part (record { now = it.power ++ rest.now }) (λ i. (whole i).now) it.is_part it.after_part) in
+  known.exponent.ensures.complete it.power rest (λ i. (part i).now) it.is_power stops
+
+-- ---- Escapes and strings
+
+pub escape-returns-then-byte-eq117-clause-complete {𝓁} : needs.escape-returns-then-byte-eq117-clause-complete-goal {𝓁}
+escape-returns-then-byte-eq117-clause-complete known code used rest all is stops =
+  let (digits, next_is, means) = after_u known.args.text.now known.middle-rest.result.now used rest.now code
+    (cut known.args.text.now _ _ 117 known.element-text.starts known.if-byte-eq117.is known.middle-rest.ensures.rest) all is in
+  known.unicode.ensures.complete code digits rest next_is means stops
+
+pub unicode-returns-then-first-ge57344-clause-complete {𝓁} : needs.unicode-returns-then-first-ge57344-clause-complete-goal {𝓁}
+unicode-returns-then-first-ge57344-clause-complete known code used rest all is _ =
+  let first = known.in_ok-first.field-0.0 in
+  let after = known.in_ok-first.field-0.1 in
+  let range : (first < 55296) ⊎ (57344 ≤ first) =
+    elim known.after-if-first-lt55296-2.branch [ inl way ↦ inl way.if-first-lt55296.is | inr way ↦ inr way.if-first-ge57344.is ] in
+  elim (escaped known.args.text.now used rest.now after.now first code (known.hex4-first.ensures.found _ _ known.in_ok-first.is).1 all is) [
+      itself same after_is _ ↦ λ i. some (same i, same_ref after rest after_is i)
+    | a_pair _ _ from to _ _ _ _ _ ↦ absurd (elim range [ inl low ↦ omega only (low, from) | inr high ↦ omega only (high, to) ])
+    | only_low from to _ _ ↦ absurd (elim range [ inl low ↦ omega only (low, from) | inr high ↦ omega only (high, to) ])
+    | only_high from to _ _ _ ↦ absurd (elim range [ inl low ↦ omega only (low, from) | inr high ↦ omega only (high, to) ])
+    ]
+
+pub unicode-returns-then-first-ge56320-clause-complete {𝓁} : needs.unicode-returns-then-first-ge56320-clause-complete-goal {𝓁}
+unicode-returns-then-first-ge56320-clause-complete known code used rest all is _ =
+  let after = known.in_ok-first.field-0.1 in
+  let from = known.if-first-ge56320.is in
+  elim (escaped known.args.text.now used rest.now after.now known.in_ok-first.field-0.0 code (known.hex4-first.ensures.found _ _ known.in_ok-first.is).1 all is) [
+      itself _ _ range ↦ absurd (elim range [ inl low ↦ omega only (low, from) | inr high ↦ omega only (high, known.if-first-ge57344.is) ])
+    | a_pair _ _ _ to _ _ _ _ _ ↦ absurd (omega only (to, from))
+    | only_low _ _ after_is same ↦ λ i. some (same i, same_ref after rest after_is i)
+    | only_high _ to _ _ _ ↦ absurd (omega only (to, from))
+    ]
+
+pub unicode-returns-in-Some-clause-complete {𝓁} : needs.unicode-returns-in-Some-clause-complete-goal {𝓁}
+unicode-returns-in-Some-clause-complete known code used rest all is _ =
+  let first = known.in_ok-first.field-0.0 in
+  let after = known.in_ok-first.field-0.1 in
+  let last = known.in-Some.field-0.1 in
+  let (from, to, (two, is_low, second)) = known.low_half.ensures.found _ _ known.in-Some.is in
+  elim (escaped known.args.text.now used rest.now after.now first code (known.hex4-first.ensures.found _ _ known.in_ok-first.is).1 all is) [
+      itself _ _ range ↦ absurd (elim range [ inl low ↦ omega only (low, known.if-first-lt55296.is) | inr high ↦ omega only (high, known.if-first-ge57344.is) ])
+    | a_pair low digits _ _ _ _ after_is is_digits value ↦
+        let tails : two ++ last.now ≡ digits ++ rest.now =
+          (first_same 117 117 _ _ (first_same 92 92 _ _ (sym second ∙ after_is)).1).1 in
+        let same = found_four (two ++ last.now) low digits rest.now known.in-Some.field-0.0 last.now (two, is_low, refl) is_digits tails in
+        λ i. some (((λ n. 65536 + (first - 55296) * 1024 + (same.0 n - 56320)) ∙ value) i, same_ref last rest same.1 i)
+    | only_low from2 _ _ _ ↦ absurd (omega only (from2, known.if-first-ge56320.is))
+    | only_high _ _ _ _ not_low ↦ absurd (not_low (known.in-Some.field-0.0, two, last.now, second, is_low, from, to))
+    ]
+
+pub unicode-returns-clause-complete {𝓁} : needs.unicode-returns-clause-complete-goal {𝓁}
+unicode-returns-clause-complete known code used rest all is _ =
+  let after = known.in_ok-first.field-0.1 in
+  elim (escaped known.args.text.now used rest.now after.now known.in_ok-first.field-0.0 code (known.hex4-first.ensures.found _ _ known.in_ok-first.is).1 all is) [
+      itself _ _ range ↦ absurd (elim range [ inl low ↦ omega only (low, known.if-first-lt55296.is) | inr high ↦ omega only (high, known.if-first-ge57344.is) ])
+    | a_pair low two _ _ from to after_is is_low _ ↦
+        absurd (known.low_half.ensures.missing known.in-None.is (low, two, rest.now, after_is, is_low, from, to))
+    | only_low from _ _ _ ↦ absurd (omega only (from, known.if-first-ge56320.is))
+    | only_high _ _ after_is same _ ↦ λ i. some (same i, same_ref after rest after_is i)
+    ]
+
+pub string-returns-in_34-clause-complete {𝓁} : needs.string-returns-in_34-clause-complete-goal {𝓁}
+string-returns-in_34-clause-complete known whole used rest all is _ =
+  let next = known.middle-rest.result in
+  let starts = cut known.bytes.left.now _ _ 34 known.element-left.starts known.in_34.is known.middle-rest.ensures.rest in
+  let (more, tail, now_is, body, whole_is) = known.bytes.invariant.1 whole used rest.now all is in
+  elim (string_next known.bytes.left.now next.now rest.now more tail 34 now_is starts body) [
+      the_end _ next_is more_is ↦
+        let meaning : known.bytes.meaning ≡ whole = sym (whole_is ∙ ap (λ it. known.bytes.meaning ++ it) more_is ∙ append-nil known.bytes.meaning) in
+        λ i. some (meaning i, same_ref next rest next_is i)
+    | a_byte _ _ _ not_quote _ _ _ _ ↦ absurd (not_quote refl)
+    | an_escape _ _ _ _ clash _ _ _ _ ↦ absurd (omega only clash)
+    ]
+
+pub string-returns-in_err-code-clause-complete {𝓁} : needs.string-returns-in_err-code-clause-complete-goal {𝓁}
+string-returns-in_err-code-clause-complete known whole used rest all is _ =
+  let next = known.middle-rest.result in
+  let starts = cut known.bytes.left.now _ _ 92 known.element-left.starts known.in_92.is known.middle-rest.ensures.rest in
+  let (more, tail, now_is, body, _) = known.bytes.invariant.1 whole used rest.now all is in
+  elim (string_next known.bytes.left.now next.now rest.now more tail 92 now_is starts body) [
+      the_end clash _ _ ↦ absurd (omega only clash)
+    | a_byte _ _ _ _ not_backslash _ _ _ ↦ absurd (not_backslash refl)
+    | an_escape code escape _ last _ next_is means _ _ ↦
+        absurd (not_none _ _ known.in_err-code.is
+          (known.escape-code.ensures.complete code escape (record { now = last ++ rest.now }) next_is means (λ _ _ _ it. it)))
+    ]
+
+-- ---- Names and elements
+
+pub name-returns-else-len-ge1-clause-complete {𝓁} : needs.name-returns-else-len-ge1-clause-complete-goal {𝓁}
+name-returns-else-len-ge1-clause-complete known name used rest all is _ =
+  let it = name_parts name known.args.text.now used rest.now all is in
+  let opens = known.space-inside.ensures.complete it.before (record { now = 34 ∷ (it.string ++ (it.after ++ (58 ∷ rest.now))) }) it.all it.is_before it.starts in
+  absurd (not_other 34 known.space-inside.result.now _ (λ i. (opens i).now) (elim known.not-then-len-ge1.branch [
+      inl way ↦ inl way.if-len-ge1.is
+    | inr way ↦ inr (way.element-value.value, _, way.element-value.starts, way.if-space-eq34.is)
+    ]))
+
+pub name-returns-in_err-name-clause-complete {𝓁} : needs.name-returns-in_err-name-clause-complete-goal {𝓁}
+name-returns-in_err-name-clause-complete known name used rest all is _ =
+  let it = name_parts name known.args.text.now used rest.now all is in
+  let after = it.after ++ (58 ∷ rest.now) in
+  let opens = known.space-inside.ensures.complete it.before (record { now = 34 ∷ (it.string ++ after) }) it.all it.is_before it.starts in
+  let inside = (first_same 34 34 _ _ (sym (cut known.space-inside.result.now _ _ 34 known.element-value.starts known.if-space-eq34.is known.middle-inside.ensures.rest)
+    ∙ λ i. (opens i).now)).1 in
+  absurd (not_none _ _ known.in_err-name.is
+    (known.string-name.ensures.complete name it.string (record { now = after }) inside (body_anywhere [] after _ _ it.is_string) (λ _ _ _ it. it)))
+
+pub name-returns-else-len-ge1-2-clause-complete {𝓁} : needs.name-returns-else-len-ge1-2-clause-complete-goal {𝓁}
+name-returns-else-len-ge1-2-clause-complete known name used rest all is _ =
+  let it = name_parts name known.args.text.now used rest.now all is in
+  let after = it.after ++ (58 ∷ rest.now) in
+  let opens = known.space-inside.ensures.complete it.before (record { now = 34 ∷ (it.string ++ after) }) it.all it.is_before it.starts in
+  let inside = (first_same 34 34 _ _ (sym (cut known.space-inside.result.now _ _ 34 known.element-value.starts known.if-space-eq34.is known.middle-inside.ensures.rest)
+    ∙ λ i. (opens i).now)).1 in
+  let read = same_some _ _ (sym known.in_ok-name.is
+    ∙ known.string-name.ensures.complete name it.string (record { now = after }) inside (body_anywhere [] after _ _ it.is_string) (λ _ _ _ it. it)) in
+  let colon = known.space-rest.ensures.complete it.after (record { now = 58 ∷ rest.now }) (λ i. (read i).1.now) it.is_after it.stops in
+  absurd (not_other 58 known.space-rest.result.now _ (λ i. (colon i).now) (elim known.not-then-len-ge1-2.branch [
+      inl way ↦ inl way.if-len-ge1-2.is
+    | inr way ↦ inr (way.element-value-2.value, _, way.element-value-2.starts, way.if-space-eq58.is)
+    ]))
+
+pub name-returns-clause-complete {𝓁} : needs.name-returns-clause-complete-goal {𝓁}
+name-returns-clause-complete known name used rest all is _ =
+  let it = name_parts name known.args.text.now used rest.now all is in
+  let after = it.after ++ (58 ∷ rest.now) in
+  let opens = known.space-inside.ensures.complete it.before (record { now = 34 ∷ (it.string ++ after) }) it.all it.is_before it.starts in
+  let inside = (first_same 34 34 _ _ (sym (cut known.space-inside.result.now _ _ 34 known.element-value.starts known.if-space-eq34.is known.middle-inside.ensures.rest)
+    ∙ λ i. (opens i).now)).1 in
+  let read = same_some _ _ (sym known.in_ok-name.is
+    ∙ known.string-name.ensures.complete name it.string (record { now = after }) inside (body_anywhere [] after _ _ it.is_string) (λ _ _ _ it. it)) in
+  let colon = known.space-rest.ensures.complete it.after (record { now = 58 ∷ rest.now }) (λ i. (read i).1.now) it.is_after it.stops in
+  let last = (first_same 58 58 _ _ (sym (cut known.space-rest.result.now _ _ 58 known.element-value-2.starts known.if-space-eq58.is known.middle-rest.ensures.rest)
+    ∙ λ i. (colon i).now)).1 in
+  λ i. some ((read i).0, same_ref known.middle-rest.result rest last i)
+
+pub element-returns-in_err-value-clause-complete {𝓁} : needs.element-returns-in_err-value-clause-complete-goal {𝓁}
+element-returns-in_err-value-clause-complete known value used rest all (is, fits) stops =
+  let it = parts_of value known.args.text.now used rest.now all is stops in
+  let starts = known.space.ensures.complete it.before (record { now = it.inner ++ (it.after ++ rest.now) }) it.whole it.is_before it.starts in
+  absurd (not_none _ _ known.in_err-value.is
+    (known.value-value.ensures.complete value it.inner (record { now = it.after ++ rest.now }) (λ i. (starts i).now) (it.is_value, fits) it.stops))
+
+pub element-returns-clause-complete {𝓁} : needs.element-returns-clause-complete-goal {𝓁}
+element-returns-clause-complete known value used rest all (is, fits) stops =
+  let it = parts_of value known.args.text.now used rest.now all is stops in
+  let starts = known.space.ensures.complete it.before (record { now = it.inner ++ (it.after ++ rest.now) }) it.whole it.is_before it.starts in
+  let read = same_some _ _ (sym known.in_ok-value.is
+    ∙ known.value-value.ensures.complete value it.inner (record { now = it.after ++ rest.now }) (λ i. (starts i).now) (it.is_value, fits) it.stops) in
+  let last = known.space-2.ensures.complete it.after rest (λ i. (read i).1.now) it.is_after (λ x tail begins blank. stops x tail begins (inl blank)) in
+  λ i. some ((read i).0, last i)
+
+-- ---- The whole text
+
+pub parse-returns-in_err-value-clause-complete {𝓁} : needs.parse-returns-in_err-value-clause-complete-goal {𝓁}
+parse-returns-in_err-value-clause-complete known value is fits =
+  absurd (not_none _ _ known.in_err-value.is
+    (known.element-value.ensures.complete value known.args.text.now (record { now = [] }) (sym (append-nil known.args.text.now)) (is, fits)
+      (λ x tail begins _. absurd cc)))
+
+pub parse-returns-clause-complete {𝓁} : needs.parse-returns-clause-complete-goal {𝓁}
+parse-returns-clause-complete known value is fits =
+  let read = same_some _ _ (sym known.in_ok-value.is
+    ∙ known.element-value.ensures.complete value known.args.text.now (record { now = [] }) (sym (append-nil known.args.text.now)) (is, fits)
+      (λ x tail begins _. absurd cc)) in
+  elim known.if-is_empty.branch [
+      inl way ↦ way.value-is ∙ λ i. some (read i).0
+    | inr way ↦ absurd (let clash : true ≡ false =
+        ap (λ rest. eqb (length rest) 0) (sym (λ i. (read i).1.now)) ∙ sym known.is_empty.ensures.value ∙ way.if-is_empty.is in cc)
+    ]
+
+-- ---- Lists
+
+pub list-returns-then-space-eq93-clause-complete {𝓁} : needs.list-returns-then-space-eq93-clause-complete-goal {𝓁}
+list-returns-then-space-eq93-clause-complete known items used rest all (is, fit) _ =
+  let text = known.args.text.now in
+  let spaced = known.space.result in
+  let next = known.middle-rest.result in
+  let starts = cut spaced.now _ _ 93 known.element-value.starts known.if-space-eq93.is known.middle-rest.ensures.rest in
+  elim (list_shape (items_of items) used _ _ refl refl is) [
+      inl (nothing, (blanks, are, used_is)) ↦
+        let last = (first_same 93 93 next.now rest.now
+          (sym starts ∙ closes 93 (inl refl) text blanks used rest.now spaced known.space.ensures.complete all used_is are)).1 in
+        let same = known.new-items.ensures.value ∙ items_of_same [] items (sym nothing) in
+        λ i. some (same i, same_ref next rest last i)
+    | inr are ↦
+        let it = next_item known.args.depth text rest.now (items_of items) used all are fit in
+        absurd (value_first 93 (inr (inl refl)) it.item text it.used it.after spaced next.now known.space.ensures.complete it.all it.is_item it.stops starts)
+    ]
+
+pub list-returns-in_err-item-clause-complete {𝓁} : needs.list-returns-in_err-item-clause-complete-goal {𝓁}
+list-returns-in_err-item-clause-complete known items used rest all (is, fit) _ =
+  let are = has_items (items_of items) known.args.text.now used rest.now known.space.result known.space.ensures.complete (elim known.not-then-len-ge1.branch [
+      inl way ↦ inl way.if-len-ge1.is
+    | inr way ↦ inr (way.element-value.value, _, way.element-value.starts, way.if-space-eq93.is)
+    ]) all is in
+  let (more, tail, now_is, more_are, more_fit, _) = known.items.invariant.1 (items_of items) used rest.now all are fit in
+  let it = next_item known.args.depth known.items.left.now rest.now more tail now_is more_are more_fit in
+  absurd (not_none _ _ known.in_err-item.is
+    (known.element-item.ensures.complete it.item it.used (record { now = it.after }) it.all (it.is_item, it.fits) it.stops))
+
+pub list-returns-then-rest-eq93-clause-complete {𝓁} : needs.list-returns-then-rest-eq93-clause-complete-goal {𝓁}
+list-returns-then-rest-eq93-clause-complete known items used rest all (is, fit) _ =
+  let next = known.middle-rest-then-rest-eq93.result in
+  let so_far = known.items.items in
+  let item = known.in_ok-item.field-0.0 in
+  let are = has_items (items_of items) known.args.text.now used rest.now known.space.result known.space.ensures.complete (elim known.not-then-len-ge1.branch [
+      inl way ↦ inl way.if-len-ge1.is
+    | inr way ↦ inr (way.element-value.value, _, way.element-value.starts, way.if-space-eq93.is)
+    ]) all is in
+  let (more, tail, now_is, more_are, more_fit, whole_is) = known.items.invariant.1 (items_of items) used rest.now all are fit in
+  let it = next_item known.args.depth known.items.left.now rest.now more tail now_is more_are more_fit in
+  let read = same_some _ _ (sym known.in_ok-item.is
+    ∙ known.element-item.ensures.complete it.item it.used (record { now = it.after }) it.all (it.is_item, it.fits) it.stops) in
+  let starts = cut known.in_ok-item.field-0.1.now _ _ 93 known.element-rest.starts known.if-rest-eq93.is known.middle-rest-then-rest-eq93.ensures.rest in
+  elim it.then [
+      inl (after_is, more_is) ↦
+        let last = (first_same 93 93 next.now rest.now (sym starts ∙ (λ i. (read i).1.now) ∙ after_is)).1 in
+        let same = known.push.ensures.value ∙ items_of_same (so_far ++ [ item ]) items
+          (sym (then_none (so_far ++ [ item ])) ∙ then_one so_far item Json-list-nil
+            ∙ ap (items_then so_far) ((λ i. Json-list-cons (read i).0 Json-list-nil) ∙ sym more_is) ∙ sym whole_is) in
+        λ i. some (same i, same_ref next rest last i)
+    | inr (_, _, after_is, _, _, _) ↦
+        absurd (let clash = (first_same 93 44 _ _ (sym starts ∙ (λ i. (read i).1.now) ∙ after_is)).0 in omega only clash)
+    ]
+
+pub list-returns-else-len-ge1-clause-complete {𝓁} : needs.list-returns-else-len-ge1-clause-complete-goal {𝓁}
+list-returns-else-len-ge1-clause-complete known items used rest all (is, fit) _ =
+  let left = known.in_ok-item.field-0.1.now in
+  let are = has_items (items_of items) known.args.text.now used rest.now known.space.result known.space.ensures.complete (elim known.not-then-len-ge1.branch [
+      inl way ↦ inl way.if-len-ge1.is
+    | inr way ↦ inr (way.element-value.value, _, way.element-value.starts, way.if-space-eq93.is)
+    ]) all is in
+  let (more, tail, now_is, more_are, more_fit, _) = known.items.invariant.1 (items_of items) used rest.now all are fit in
+  let it = next_item known.args.depth known.items.left.now rest.now more tail now_is more_are more_fit in
+  let read = same_some _ _ (sym known.in_ok-item.is
+    ∙ known.element-item.ensures.complete it.item it.used (record { now = it.after }) it.all (it.is_item, it.fits) it.stops) in
+  elim it.then [
+      inl (after_is, _) ↦ absurd (not_other 93 left _ ((λ i. (read i).1.now) ∙ after_is) (elim known.not-then-len-ge1-else-len-ge1.branch [
+          inl way ↦ inl way.if-len-ge1-else-len-ge1.is
+        | inr way ↦ inr (way.element-rest.value, _, way.element-rest.starts, way.if-rest-eq93.is)
+        ]))
+    | inr (_, _, after_is, _, _, _) ↦ absurd (not_other 44 left _ ((λ i. (read i).1.now) ∙ after_is) (elim known.not-then-len-ge1-2.branch [
+          inl way ↦ inl way.if-len-ge1-2.is
+        | inr way ↦ inr (way.element-rest.value, _, way.element-rest.starts, way.if-rest-eq44.is)
+        ]))
+    ]
+
+-- ---- Objects
+
+pub object-returns-then-space-eq125-clause-complete {𝓁} : needs.object-returns-then-space-eq125-clause-complete-goal {𝓁}
+object-returns-then-space-eq125-clause-complete known fields used rest all (is, fit) _ =
+  let text = known.args.text.now in
+  let spaced = known.space.result in
+  let next = known.middle-rest.result in
+  let starts = cut spaced.now _ _ 125 known.element-value.starts known.if-space-eq125.is known.middle-rest.ensures.rest in
+  elim (object_shape (fields_of fields) used _ _ refl refl is) [
+      inl (nothing, (blanks, are, used_is)) ↦
+        let last = (first_same 125 125 next.now rest.now
+          (sym starts ∙ closes 125 (inr refl) text blanks used rest.now spaced known.space.ensures.complete all used_is are)).1 in
+        let same = known.new-fields.ensures.value ∙ fields_of_same [] fields (sym nothing) in
+        λ i. some (same i, same_ref next rest last i)
+    | inr are ↦
+        let it = next_field known.args.depth text rest.now (fields_of fields) used all are fit in
+        let name = name_parts it.name text it.before (it.used ++ it.after) it.all it.is_name in
+        let opens = known.space.ensures.complete name.before (record { now = 34 ∷ (name.string ++ (name.after ++ (58 ∷ (it.used ++ it.after)))) })
+          name.all name.is_before name.starts in
+        absurd (let clash = (first_same 125 34 _ _ (sym starts ∙ λ i. (opens i).now)).0 in omega only clash)
+    ]
+
+pub object-returns-in_err-name-clause-complete {𝓁} : needs.object-returns-in_err-name-clause-complete-goal {𝓁}
+object-returns-in_err-name-clause-complete known fields used rest all (is, fit) _ =
+  let are = has_fields (fields_of fields) known.args.text.now used rest.now known.space.result known.space.ensures.complete (elim known.not-then-len-ge1.branch [
+      inl way ↦ inl way.if-len-ge1.is
+    | inr way ↦ inr (way.element-value.value, _, way.element-value.starts, way.if-space-eq125.is)
+    ]) all is in
+  let (more, tail, now_is, more_are, more_fit, _) = known.fields.invariant.1 (fields_of fields) used rest.now all are fit in
+  let it = next_field known.args.depth known.fields.left.now rest.now more tail now_is more_are more_fit in
+  absurd (not_none _ _ known.in_err-name.is
+    (known.name-name.ensures.complete it.name it.before (record { now = it.used ++ it.after }) it.all it.is_name (λ _ _ _ it. it)))
+
+pub object-returns-in_err-item-clause-complete {𝓁} : needs.object-returns-in_err-item-clause-complete-goal {𝓁}
+object-returns-in_err-item-clause-complete known fields used rest all (is, fit) _ =
+  let are = has_fields (fields_of fields) known.args.text.now used rest.now known.space.result known.space.ensures.complete (elim known.not-then-len-ge1.branch [
+      inl way ↦ inl way.if-len-ge1.is
+    | inr way ↦ inr (way.element-value.value, _, way.element-value.starts, way.if-space-eq125.is)
+    ]) all is in
+  let (more, tail, now_is, more_are, more_fit, _) = known.fields.invariant.1 (fields_of fields) used rest.now all are fit in
+  let it = next_field known.args.depth known.fields.left.now rest.now more tail now_is more_are more_fit in
+  let named = same_some _ _ (sym known.in_ok-name.is
+    ∙ known.name-name.ensures.complete it.name it.before (record { now = it.used ++ it.after }) it.all it.is_name (λ _ _ _ it. it)) in
+  absurd (not_none _ _ known.in_err-item.is
+    (known.element-item.ensures.complete it.item it.used (record { now = it.after }) (λ i. (named i).1.now) (it.is_item, it.fits) it.stops))
+
+pub object-returns-then-rest-eq125-clause-complete {𝓁} : needs.object-returns-then-rest-eq125-clause-complete-goal {𝓁}
+object-returns-then-rest-eq125-clause-complete known fields used rest all (is, fit) _ =
+  let next = known.middle-rest-then-rest-eq125.result in
+  let so_far = known.fields.fields in
+  let name = known.in_ok-name.field-0.0 in
+  let item = known.in_ok-item.field-0.0 in
+  let are = has_fields (fields_of fields) known.args.text.now used rest.now known.space.result known.space.ensures.complete (elim known.not-then-len-ge1.branch [
+      inl way ↦ inl way.if-len-ge1.is
+    | inr way ↦ inr (way.element-value.value, _, way.element-value.starts, way.if-space-eq125.is)
+    ]) all is in
+  let (more, tail, now_is, more_are, more_fit, whole_is) = known.fields.invariant.1 (fields_of fields) used rest.now all are fit in
+  let it = next_field known.args.depth known.fields.left.now rest.now more tail now_is more_are more_fit in
+  let named = same_some _ _ (sym known.in_ok-name.is
+    ∙ known.name-name.ensures.complete it.name it.before (record { now = it.used ++ it.after }) it.all it.is_name (λ _ _ _ it. it)) in
+  let read = same_some _ _ (sym known.in_ok-item.is
+    ∙ known.element-item.ensures.complete it.item it.used (record { now = it.after }) (λ i. (named i).1.now) (it.is_item, it.fits) it.stops) in
+  let starts = cut known.in_ok-item.field-0.1.now _ _ 125 known.element-rest.starts known.if-rest-eq125.is known.middle-rest-then-rest-eq125.ensures.rest in
+  elim it.then [
+      inl (after_is, more_is) ↦
+        let last = (first_same 125 125 next.now rest.now (sym starts ∙ (λ i. (read i).1.now) ∙ after_is)).1 in
+        let same = known.push.ensures.value ∙ fields_of_same (so_far ++ [ (name, item) ]) fields
+          (sym (then_no_field (so_far ++ [ (name, item) ])) ∙ then_field so_far (name, item) Json-Object-pair-list-nil
+            ∙ ap (fields_then so_far)
+              ((λ i. Json-Object-pair-list-cons (Json-Object-pair-make (named i).0 (read i).0) Json-Object-pair-list-nil) ∙ sym more_is)
+            ∙ sym whole_is) in
+        λ i. some (same i, same_ref next rest last i)
+    | inr (_, _, after_is, _, _, _) ↦
+        absurd (let clash = (first_same 125 44 _ _ (sym starts ∙ (λ i. (read i).1.now) ∙ after_is)).0 in omega only clash)
+    ]
+
+pub object-returns-else-len-ge1-clause-complete {𝓁} : needs.object-returns-else-len-ge1-clause-complete-goal {𝓁}
+object-returns-else-len-ge1-clause-complete known fields used rest all (is, fit) _ =
+  let left = known.in_ok-item.field-0.1.now in
+  let are = has_fields (fields_of fields) known.args.text.now used rest.now known.space.result known.space.ensures.complete (elim known.not-then-len-ge1.branch [
+      inl way ↦ inl way.if-len-ge1.is
+    | inr way ↦ inr (way.element-value.value, _, way.element-value.starts, way.if-space-eq125.is)
+    ]) all is in
+  let (more, tail, now_is, more_are, more_fit, _) = known.fields.invariant.1 (fields_of fields) used rest.now all are fit in
+  let it = next_field known.args.depth known.fields.left.now rest.now more tail now_is more_are more_fit in
+  let named = same_some _ _ (sym known.in_ok-name.is
+    ∙ known.name-name.ensures.complete it.name it.before (record { now = it.used ++ it.after }) it.all it.is_name (λ _ _ _ it. it)) in
+  let read = same_some _ _ (sym known.in_ok-item.is
+    ∙ known.element-item.ensures.complete it.item it.used (record { now = it.after }) (λ i. (named i).1.now) (it.is_item, it.fits) it.stops) in
+  elim it.then [
+      inl (after_is, _) ↦ absurd (not_other 125 left _ ((λ i. (read i).1.now) ∙ after_is) (elim known.not-then-len-ge1-else-len-ge1.branch [
+          inl way ↦ inl way.if-len-ge1-else-len-ge1.is
+        | inr way ↦ inr (way.element-rest.value, _, way.element-rest.starts, way.if-rest-eq125.is)
+        ]))
+    | inr (_, _, after_is, _, _, _) ↦ absurd (not_other 44 left _ ((λ i. (read i).1.now) ∙ after_is) (elim known.not-then-len-ge1-2.branch [
+          inl way ↦ inl way.if-len-ge1-2.is
+        | inr way ↦ inr (way.element-rest.value, _, way.element-rest.starts, way.if-rest-eq44.is)
+        ]))
+    ]
+
+-- ---- Values
+
+pub value-returns-else-len-ge1-clause-complete {𝓁} : needs.value-returns-else-len-ge1-clause-complete-goal {𝓁}
+value-returns-else-len-ge1-clause-complete known value used rest all (is, _) _ =
+  let (x, tail, begins, _) = value_begins value used is in
+  absurd (let brief = known.if-len-ge1.is in let whole = ap length (all ∙ ap (λ it. it ++ rest.now) begins) in omega (brief, whole))
+
+pub value-returns-in_err-rest-clause-complete {𝓁} : needs.value-returns-in_err-rest-clause-complete-goal {𝓁}
+value-returns-in_err-rest-clause-complete known value used rest all (is, _) _ =
+  let (_, used_is) = only_null 110 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 110
+    (cut known.args.text.now _ _ 110 known.element-text.starts known.in_110.is known.middle-inside.ensures.rest) all is) in
+  absurd (not_none _ _ known.in_err-rest.is (known.after-rest.ensures.complete rest (all ∙ ap (λ it. it ++ rest.now) used_is)))
+
+pub value-returns-in_110-clause-complete {𝓁} : needs.value-returns-in_110-clause-complete-goal {𝓁}
+value-returns-in_110-clause-complete known value used rest all (is, _) _ =
+  let (value_is, used_is) = only_null 110 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 110
+    (cut known.args.text.now _ _ 110 known.element-text.starts known.in_110.is known.middle-inside.ensures.rest) all is) in
+  let last = same_some _ _ (sym known.in_ok-rest.is ∙ known.after-rest.ensures.complete rest (all ∙ ap (λ it. it ++ rest.now) used_is)) in
+  λ i. some (sym value_is i, last i)
+
+pub value-returns-in_err-rest-2-clause-complete {𝓁} : needs.value-returns-in_err-rest-2-clause-complete-goal {𝓁}
+value-returns-in_err-rest-2-clause-complete known value used rest all (is, _) _ =
+  let (_, used_is) = only_true 116 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 116
+    (cut known.args.text.now _ _ 116 known.element-text.starts known.in_116.is known.middle-inside.ensures.rest) all is) in
+  absurd (not_none _ _ known.in_err-rest-2.is (known.after-rest-in_116.ensures.complete rest (all ∙ ap (λ it. it ++ rest.now) used_is)))
+
+pub value-returns-in_116-clause-complete {𝓁} : needs.value-returns-in_116-clause-complete-goal {𝓁}
+value-returns-in_116-clause-complete known value used rest all (is, _) _ =
+  let (value_is, used_is) = only_true 116 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 116
+    (cut known.args.text.now _ _ 116 known.element-text.starts known.in_116.is known.middle-inside.ensures.rest) all is) in
+  let last = same_some _ _ (sym known.in_ok-rest-2.is ∙ known.after-rest-in_116.ensures.complete rest (all ∙ ap (λ it. it ++ rest.now) used_is)) in
+  λ i. some (sym value_is i, last i)
+
+pub value-returns-in_err-rest-3-clause-complete {𝓁} : needs.value-returns-in_err-rest-3-clause-complete-goal {𝓁}
+value-returns-in_err-rest-3-clause-complete known value used rest all (is, _) _ =
+  let (_, used_is) = only_false 102 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 102
+    (cut known.args.text.now _ _ 102 known.element-text.starts known.in_102.is known.middle-inside.ensures.rest) all is) in
+  absurd (not_none _ _ known.in_err-rest-3.is (known.after-rest-in_102.ensures.complete rest (all ∙ ap (λ it. it ++ rest.now) used_is)))
+
+pub value-returns-in_102-clause-complete {𝓁} : needs.value-returns-in_102-clause-complete-goal {𝓁}
+value-returns-in_102-clause-complete known value used rest all (is, _) _ =
+  let (value_is, used_is) = only_false 102 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 102
+    (cut known.args.text.now _ _ 102 known.element-text.starts known.in_102.is known.middle-inside.ensures.rest) all is) in
+  let last = same_some _ _ (sym known.in_ok-rest-3.is ∙ known.after-rest-in_102.ensures.complete rest (all ∙ ap (λ it. it ++ rest.now) used_is)) in
+  λ i. some (sym value_is i, last i)
+
+pub value-returns-in_err-meaning-clause-complete {𝓁} : needs.value-returns-in_err-meaning-clause-complete-goal {𝓁}
+value-returns-in_err-meaning-clause-complete known value used rest all (is, _) _ =
+  let (meaning, string, _, inside, body) = only_text 34 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 34
+    (cut known.args.text.now _ _ 34 known.element-text.starts known.in_34.is known.middle-inside.ensures.rest) all is) in
+  absurd (not_none _ _ known.in_err-meaning.is
+    (known.string-meaning.ensures.complete meaning string rest inside (body_anywhere [] rest.now _ _ body) (λ _ _ _ it. it)))
+
+pub value-returns-in_34-clause-complete {𝓁} : needs.value-returns-in_34-clause-complete-goal {𝓁}
+value-returns-in_34-clause-complete known value used rest all (is, _) _ =
+  let (meaning, string, value_is, inside, body) = only_text 34 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 34
+    (cut known.args.text.now _ _ 34 known.element-text.starts known.in_34.is known.middle-inside.ensures.rest) all is) in
+  let read = same_some _ _ (sym known.in_ok-meaning.is
+    ∙ known.string-meaning.ensures.complete meaning string rest inside (body_anywhere [] rest.now _ _ body) (λ _ _ _ it. it)) in
+  (λ i. some (Text (read i).0, (read i).1)) ∙ λ i. some (sym value_is i, rest)
+
+pub value-returns-in_err-items-clause-complete {𝓁} : needs.value-returns-in_err-items-clause-complete-goal {𝓁}
+value-returns-in_err-items-clause-complete known value used rest all (is, fits) _ =
+  let (items, body, value_is, inside, body_is) = only_list 91 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 91
+    (cut known.args.text.now _ _ 91 known.element-text.starts known.in_91.is known.middle-inside.ensures.rest) all is) in
+  let (items_list, same) = items_from items in
+  let fit = fits_items known.args.depth items known.if-depth-eq0.is (subst (Fits known.args.depth) value_is fits) in
+  absurd (not_none _ _ known.in_err-items.is
+    (known.list-items.ensures.complete items_list body rest inside
+      (subst (λ it. IsValue (ListOf it) (91 ∷ body)) (sym same) body_is, subst (AllFit (known.args.depth - 1)) (sym same) fit) (λ _ _ _ it. it)))
+
+pub value-returns-in_91-clause-complete {𝓁} : needs.value-returns-in_91-clause-complete-goal {𝓁}
+value-returns-in_91-clause-complete known value used rest all (is, fits) _ =
+  let (items, body, value_is, inside, body_is) = only_list 91 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 91
+    (cut known.args.text.now _ _ 91 known.element-text.starts known.in_91.is known.middle-inside.ensures.rest) all is) in
+  let (items_list, same) = items_from items in
+  let fit = fits_items known.args.depth items known.if-depth-eq0.is (subst (Fits known.args.depth) value_is fits) in
+  let read = same_some _ _ (sym known.in_ok-items.is
+    ∙ known.list-items.ensures.complete items_list body rest inside
+      (subst (λ it. IsValue (ListOf it) (91 ∷ body)) (sym same) body_is, subst (AllFit (known.args.depth - 1)) (sym same) fit) (λ _ _ _ it. it)) in
+  (λ i. some (ListOf (items_of (read i).0), (read i).1)) ∙ λ i. some ((ap ListOf same ∙ sym value_is) i, rest)
+
+pub value-returns-in_err-fields-clause-complete {𝓁} : needs.value-returns-in_err-fields-clause-complete-goal {𝓁}
+value-returns-in_err-fields-clause-complete known value used rest all (is, fits) _ =
+  let (fields, body, value_is, inside, body_is) = only_object 123 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 123
+    (cut known.args.text.now _ _ 123 known.element-text.starts known.in_123.is known.middle-inside.ensures.rest) all is) in
+  let (fields_list, same) = fields_from fields in
+  let fit = fits_fields known.args.depth fields known.if-depth-eq0.is (subst (Fits known.args.depth) value_is fits) in
+  absurd (not_none _ _ known.in_err-fields.is
+    (known.object-fields.ensures.complete fields_list body rest inside
+      (subst (λ it. IsValue (Object it) (123 ∷ body)) (sym same) body_is, subst (AllFieldsFit (known.args.depth - 1)) (sym same) fit) (λ _ _ _ it. it)))
+
+pub value-returns-in_123-clause-complete {𝓁} : needs.value-returns-in_123-clause-complete-goal {𝓁}
+value-returns-in_123-clause-complete known value used rest all (is, fits) _ =
+  let (fields, body, value_is, inside, body_is) = only_object 123 known.middle-inside.result.now used rest.now value refl (arm_of known.args.text.now known.middle-inside.result.now used rest.now value 123
+    (cut known.args.text.now _ _ 123 known.element-text.starts known.in_123.is known.middle-inside.ensures.rest) all is) in
+  let (fields_list, same) = fields_from fields in
+  let fit = fits_fields known.args.depth fields known.if-depth-eq0.is (subst (Fits known.args.depth) value_is fits) in
+  let read = same_some _ _ (sym known.in_ok-fields.is
+    ∙ known.object-fields.ensures.complete fields_list body rest inside
+      (subst (λ it. IsValue (Object it) (123 ∷ body)) (sym same) body_is, subst (AllFieldsFit (known.args.depth - 1)) (sym same) fit) (λ _ _ _ it. it)) in
+  (λ i. some (Object (fields_of (read i).0), (read i).1)) ∙ λ i. some ((ap Object same ∙ sym value_is) i, rest)

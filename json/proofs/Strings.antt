@@ -1,13 +1,13 @@
 -- A string means the same whatever follows its last quote.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.json.specs.Texts use
     IsBody, IsEscape, IsHex4, IsShort, IsUnicode, StartsLow, byte_then, ends, escape_then, hex4, lone_high, lone_low,
     pair, plain, short, unicode, backslash, backspace, carriage_return, form_feed, line_feed, quote, slash, tab
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.Path use refl, sym, ◌≡◌
 
-not_u : (letter code : ℕ) → IsShort letter code → ¬ (letter ≡ 117)
+pub not_u : (letter code : ℕ) → IsShort letter code → ¬ (letter ≡ 117)
 not_u _ _ quote is = absurd omega
 not_u _ _ backslash is = absurd omega
 not_u _ _ slash is = absurd omega

@@ -1,13 +1,13 @@
 -- Why taking the hunks out from the last to the first either finds the one possible result or shows that there is none.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.bytes.specs use OnlyAt, StandsAt
-from Rattle.undo.specs use File, Out, TakesOut, TakesOutAll, out_none, out_one, swapped
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.bytes.specs use OnlyAt
+from Rattle.undo.specs use Out, TakesOut, TakesOutAll, out_none, out_one, swapped
 from Rattle.undo.types use Hunk
 from native.List use drop, get_elem?, length
-from std.List use List, [], ◌++◌, ◌∷◌
-from std.Option use Option, none, some
-from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 
 same_spot : (written text : List ℕ) (i j : ℕ) → OnlyAt written text i → OnlyAt written text j → i ≡ j
 same_spot written text i j one other = other.1 i one.0

@@ -1,0 +1,301 @@
+-- What each branch of the reader can conclude about a part that is there.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.json.crate.proofs.Covering use Before, digits_begin, list_shape, number_begins, object_shape, parts_of, value_begins, whole_begins
+from Rattle.json.crate.proofs.Finding use first_same, found_four
+from Rattle.json.crate.proofs.Strings use not_u
+from Rattle.json.specs.Texts use
+    InFraction, InNumber, IsBlank, IsDigit, IsDigits, IsEscape, IsExponent, IsFraction, IsHex4, IsNumber, IsSign, IsSpace, IsString,
+    IsUnicode, IsWhole, LeavesOut, NoFirst, StartsLow, exponent, fraction, lone_high, lone_low, no_exponent, no_fraction, pair, plain,
+    short, signed_exponent, unicode
+from Rattle.json.specs.Values use
+    AllFieldsFit, AllFit, Fits, InElement, IsElement, IsFields, IsItems, IsName, IsValue, empty_list, empty_object, fields_of, is_false, is_list, is_null, is_number,
+    is_object, is_text, is_true, items_of, named
+from Rattle.json.types use
+    Json, Json-Object-pair-list, Json-Object-pair-list-cons, Json-Object-pair-list-nil, Json-Object-pair-make,
+    Json-list, Json-list-cons, Json-list-nil, Null, Number, Object, Text
+from Rattle.json.types use Bool as IsTruth, List as ListOf
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.Bool use false, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub no_blank : (x : ℕ) → (¬ (x ≡ 32)) × ((¬ (x ≡ 9)) × ((¬ (x ≡ 10)) × ((¬ (x ≡ 13)) × Unit {0}))) → ¬ IsBlank x
+no_blank x (a, _) (inl is) = a is
+no_blank x (_, (b, _)) (inr (inl is)) = b is
+no_blank x (_, (_, (c, _))) (inr (inr (inl is))) = c is
+no_blank x (_, (_, (_, (d, _)))) (inr (inr (inr is))) = d is
+
+pub no_digit : (x : ℕ) → (x < 48) ⊎ (57 < x) → ¬ IsDigit x
+no_digit x (inl low) (from, to) = absurd omega
+no_digit x (inr high) (from, to) = absurd omega
+
+mod _ {A : Type 0} where
+  pub same_some : (one other : A) → some one ≡ some other → one ≡ other
+  same_some one other same = cc
+
+  pub not_none : (answer : Option A) (x : A) → answer ≡ none → answer ≡ some x → ⊥
+  not_none answer x is_none is_some = absurd cc
+
+-- ---- Numbers
+
+pub record NumberParts (text rest : List ℕ) : Type 0 where
+  pub sign : List ℕ
+  pub whole : List ℕ
+  pub part : List ℕ
+  pub power : List ℕ
+  pub is_sign : IsSign sign
+  pub is_whole : IsWhole whole
+  pub is_part : IsFraction part
+  pub is_power : IsExponent power
+  pub all : text ≡ sign ++ (whole ++ (part ++ (power ++ rest)))
+  pub after_sign : NoFirst (λ x. x ≡ 45) (whole ++ (part ++ (power ++ rest)))
+  pub after_whole : NoFirst IsDigit (part ++ (power ++ rest))
+  pub after_part : NoFirst InFraction (power ++ rest)
+
+power_first : (power rest : List ℕ) → IsExponent power → NoFirst InNumber rest → NoFirst InFraction (power ++ rest)
+power_first _ rest no_exponent stops x tail is (inl digit) = stops x tail is (inl digit)
+power_first _ rest no_exponent stops x tail is (inr point) = stops x tail is (inr (inl point))
+power_first _ rest (exponent letter digits which _) stops x tail is inside =
+  let same : letter ≡ x = (first_same letter x (digits ++ rest) tail is).0 in grind (same, which, inside)
+power_first _ rest (signed_exponent letter sign digits which _ _) stops x tail is inside =
+  let same : letter ≡ x = (first_same letter x (sign ∷ (digits ++ rest)) tail is).0 in grind (same, which, inside)
+
+part_first : (part more : List ℕ) → IsFraction part → NoFirst InFraction more → NoFirst IsDigit (part ++ more)
+part_first _ more no_fraction stops x tail is digit = stops x tail is (inl digit)
+part_first _ more (fraction digits _) stops x tail is (from, to) =
+  let same : 46 ≡ x = (first_same 46 x (digits ++ more) tail is).0 in absurd omega
+
+pub number_parts : (text used rest : List ℕ) → text ≡ used ++ rest → IsNumber used → NoFirst InNumber rest → NumberParts text rest
+number_parts text used rest all (sign, whole, part, power, is_sign, is_whole, is_part, is_power, used_is) stops = record {
+  sign = sign; whole = whole; part = part; power = power;
+  is_sign = is_sign; is_whole = is_whole; is_part = is_part; is_power = is_power;
+  all = all ∙ ap (λ it. it ++ rest) used_is ∙ append_assoc sign (whole ++ (part ++ power)) rest
+    ∙ ap (λ it. sign ++ it) (append_assoc whole (part ++ power) rest ∙ ap (λ it. whole ++ it) (append_assoc part power rest));
+  after_sign = λ x tail is minus_sign.
+    let (y, others, begins, (from, to)) = whole_begins whole is_whole in
+    let same = (first_same y x (others ++ (part ++ (power ++ rest))) tail (sym (ap (λ it. it ++ (part ++ (power ++ rest))) begins) ∙ is)).0 in
+    absurd omega;
+  after_whole = part_first part (power ++ rest) is_part (power_first power rest is_power stops);
+  after_part = power_first power rest is_power stops;
+}
+
+pub signed_power : (text next after used rest : List ℕ) (letter sign : ℕ) → text ≡ letter ∷ next → next ≡ sign ∷ after
+    → (letter ≡ 101) ⊎ (letter ≡ 69) → (sign ≡ 43) ⊎ (sign ≡ 45) → text ≡ used ++ rest → IsExponent used → NoFirst InNumber rest
+    → (digits : List ℕ) × (after ≡ digits ++ rest) × IsDigits digits
+signed_power text next after _ rest letter sign one two is_letter is_sign all no_exponent stops =
+  absurd (stops letter next (sym all ∙ one) (elim is_letter [ inl a ↦ inr (inr (inl a)) | inr b ↦ inr (inr (inr b)) ]))
+signed_power text next after _ rest letter sign one two is_letter is_sign all (exponent letter2 digits _ is) stops =
+  let same = (first_same letter letter2 next (digits ++ rest) (sym one ∙ all)).1 in
+  let (y, others, begins, (from, to)) = digits_begin digits is in
+  let first : sign ≡ y = (first_same sign y after (others ++ rest) (sym two ∙ same ∙ ap (λ it. it ++ rest) begins)).0 in
+  absurd (grind (first, is_sign, from, to))
+signed_power text next after _ rest letter sign one two is_letter is_sign all (signed_exponent letter2 sign2 digits _ _ is) stops =
+  let same = (first_same letter letter2 next (sign2 ∷ (digits ++ rest)) (sym one ∙ all)).1 in
+  (digits, (first_same sign sign2 after (digits ++ rest) (sym two ∙ same)).1, is)
+
+-- ---- Escapes
+
+pub after_u : (text next used rest : List ℕ) (code : ℕ) → text ≡ 117 ∷ next → text ≡ used ++ rest → IsEscape rest code used
+    → (digits : List ℕ) × (next ≡ digits ++ rest) × IsUnicode rest code digits
+after_u text next _ rest code starts all (short letter means) =
+  absurd (not_u letter code means (first_same letter 117 rest next (sym all ∙ starts)).0)
+after_u text next _ rest code starts all (unicode digits is) = (digits, (first_same 117 117 next (digits ++ rest) (sym starts ∙ all)).1, is)
+
+pub data Escaped (first : ℕ) (after rest : List ℕ) (code : ℕ) : Type 0 where
+  itself : first ≡ code → after ≡ rest → (first < 55296) ⊎ (57344 ≤ first) → Escaped first after rest code
+  a_pair : (low : ℕ) (two : List ℕ) → 55296 ≤ first → first < 56320 → 56320 ≤ low → low < 57344 → after ≡ 92 ∷ 117 ∷ (two ++ rest) → IsHex4 low two
+      → 65536 + (first - 55296) * 1024 + (low - 56320) ≡ code → Escaped first after rest code
+  only_low : 56320 ≤ first → first < 57344 → after ≡ rest → 65533 ≡ code → Escaped first after rest code
+  only_high : 55296 ≤ first → first < 56320 → after ≡ rest → 65533 ≡ code → ¬ StartsLow after → Escaped first after rest code
+
+pub escaped : (text used rest after : List ℕ) (first code : ℕ) → LeavesOut (IsHex4 first) text after → text ≡ used ++ rest
+    → IsUnicode rest code used → Escaped first after rest code
+escaped text _ rest after first _ found all (plain code digits is range) =
+  let same = found_four text code digits rest first after found is all in
+  itself same.0 same.1 (elim range [ inl low ↦ inl (omega (low, same.0)) | inr high ↦ inr (omega (high, same.0)) ])
+escaped text _ rest after first _ found all (pair high low one two is is_low a b c d) =
+  let same = found_four text high one (92 ∷ 117 ∷ (two ++ rest)) first after found is (all ∙ append_assoc one (92 ∷ 117 ∷ two) rest) in
+  a_pair low two (omega (a, same.0)) (omega (b, same.0)) c d same.1 is_low (ap (λ n. 65536 + (n - 55296) * 1024 + (low - 56320)) same.0)
+escaped text _ rest after first _ found all (lone_low code digits is a b) =
+  let same = found_four text code digits rest first after found is all in only_low (omega (a, same.0)) (omega (b, same.0)) same.1 refl
+escaped text _ rest after first _ found all (lone_high code digits is a b not_low) =
+  let same = found_four text code digits rest first after found is all in
+  only_high (omega (a, same.0)) (omega (b, same.0)) same.1 refl (λ starts. not_low (subst StartsLow same.1 starts))
+
+-- ---- Names
+
+pub record NameParts (name text rest : List ℕ) : Type 0 where
+  pub before : List ℕ
+  pub string : List ℕ
+  pub after : List ℕ
+  pub is_before : IsSpace before
+  pub is_string : IsString name string
+  pub is_after : IsSpace after
+  pub all : text ≡ before ++ (34 ∷ (string ++ (after ++ (58 ∷ rest))))
+  pub starts : NoFirst IsBlank (34 ∷ (string ++ (after ++ (58 ∷ rest))))
+  pub stops : NoFirst IsBlank (58 ∷ rest)
+
+sign_apart : (k : ℕ) → (k ≡ 34) ⊎ (k ≡ 58) → (tail : List ℕ) → NoFirst IsBlank (k ∷ tail)
+sign_apart k which tail x others is blank = let same : k ≡ x = (first_same k x tail others is).0 in grind (same, which, blank)
+
+pub name_parts : (name text used rest : List ℕ) → text ≡ used ++ rest → IsName name used → NameParts name text rest
+name_parts name text _ rest all (named before string after is_before is_string is_after) = record {
+  before = before; string = string; after = after; is_before = is_before; is_string = is_string; is_after = is_after;
+  all = all ∙ append_assoc before (34 ∷ (string ++ (after ++ [ 58 ]))) rest
+    ∙ ap (λ it. before ++ (34 ∷ it)) (append_assoc string (after ++ [ 58 ]) rest ∙ ap (λ it. string ++ it) (append_assoc after [ 58 ] rest));
+  starts = sign_apart 34 (inl refl) (string ++ (after ++ (58 ∷ rest)));
+  stops = sign_apart 58 (inr refl) rest;
+}
+
+-- ---- Values, by their first byte
+
+pub data Arm (x : ℕ) (inside used rest : List ℕ) (value : Json) : Type 0 where
+  null_arm : x ≡ 110 → value ≡ Null → used ≡ [ 110, 117, 108, 108 ] → Arm x inside used rest value
+  true_arm : x ≡ 116 → value ≡ IsTruth true → used ≡ [ 116, 114, 117, 101 ] → Arm x inside used rest value
+  false_arm : x ≡ 102 → value ≡ IsTruth false → used ≡ [ 102, 97, 108, 115, 101 ] → Arm x inside used rest value
+  text_arm : (meaning string : List ℕ) → x ≡ 34 → value ≡ Text meaning → inside ≡ string ++ rest → IsString meaning string → Arm x inside used rest value
+  list_arm : (items : Json-list) (body : List ℕ) → x ≡ 91 → value ≡ ListOf items → inside ≡ body ++ rest → IsValue (ListOf items) (91 ∷ body)
+      → Arm x inside used rest value
+  object_arm : (fields : Json-Object-pair-list) (body : List ℕ) → x ≡ 123 → value ≡ Object fields → inside ≡ body ++ rest
+      → IsValue (Object fields) (123 ∷ body) → Arm x inside used rest value
+  number_arm : (x ≡ 45) ⊎ IsDigit x → value ≡ Number used → IsNumber used → Arm x inside used rest value
+
+pub arm_of : (text inside used rest : List ℕ) (value : Json) (x : ℕ) → text ≡ x ∷ inside → text ≡ used ++ rest → IsValue value used
+    → Arm x inside used rest value
+arm_of text inside _ rest _ x starts all is_null = null_arm (first_same x 110 inside _ (sym starts ∙ all)).0 refl refl
+arm_of text inside _ rest _ x starts all is_true = true_arm (first_same x 116 inside _ (sym starts ∙ all)).0 refl refl
+arm_of text inside _ rest _ x starts all is_false = false_arm (first_same x 102 inside _ (sym starts ∙ all)).0 refl refl
+arm_of text inside used rest _ x starts all (is_number _ number) =
+  let (y, tail, begins, signed) = number_begins used number in
+  let same : x ≡ y = (first_same x y inside (tail ++ rest) (sym starts ∙ all ∙ ap (λ it. it ++ rest) begins)).0 in
+  number_arm (coe 1 0 (i. (same i ≡ 45) ⊎ IsDigit (same i)) signed) refl number
+arm_of text inside _ rest _ x starts all (is_text meaning string is) =
+  let same = first_same x 34 inside (string ++ rest) (sym starts ∙ all) in text_arm meaning string same.0 refl same.1 is
+arm_of text inside _ rest _ x starts all (empty_list blanks is) =
+  let same = first_same x 91 inside ((blanks ++ [ 93 ]) ++ rest) (sym starts ∙ all) in
+  list_arm Json-list-nil (blanks ++ [ 93 ]) same.0 refl same.1 (empty_list blanks is)
+arm_of text inside _ rest _ x starts all (is_list items body are) =
+  let same = first_same x 91 inside (body ++ rest) (sym starts ∙ all) in list_arm items body same.0 refl same.1 (is_list items body are)
+arm_of text inside _ rest _ x starts all (empty_object blanks is) =
+  let same = first_same x 123 inside ((blanks ++ [ 125 ]) ++ rest) (sym starts ∙ all) in
+  object_arm Json-Object-pair-list-nil (blanks ++ [ 125 ]) same.0 refl same.1 (empty_object blanks is)
+arm_of text inside _ rest _ x starts all (is_object fields body are) =
+  let same = first_same x 123 inside (body ++ rest) (sym starts ∙ all) in object_arm fields body same.0 refl same.1 (is_object fields body are)
+
+-- The vector whose items a list value has.
+pub items_from : (items : Json-list) → (list : List Json) × (items_of list ≡ items)
+items_from Json-list-nil = ([], refl)
+items_from (Json-list-cons item items) = let it = items_from items in (item ∷ it.0, ap (Json-list-cons item) it.1)
+
+pub fields_from : (fields : Json-Object-pair-list) → (list : List (List ℕ × Json)) × (fields_of list ≡ fields)
+fields_from Json-Object-pair-list-nil = ([], refl)
+fields_from (Json-Object-pair-list-cons (Json-Object-pair-make name item) fields) =
+  let it = fields_from fields in ((name, item) ∷ it.0, ap (Json-Object-pair-list-cons (Json-Object-pair-make name item)) it.1)
+
+pub fits_items : (depth : ℕ) (items : Json-list) → ¬ (depth ≡ 0) → Fits depth (ListOf items) → AllFit (depth - 1) items
+fits_items zero items some_depth _ = absurd (some_depth refl)
+fits_items (suc depth) items _ fit = subst (λ n. AllFit n items) (less depth) fit
+  where
+    less : (depth : ℕ) → depth ≡ suc depth - 1
+    less depth = omega
+
+pub fits_fields : (depth : ℕ) (fields : Json-Object-pair-list) → ¬ (depth ≡ 0) → Fits depth (Object fields) → AllFieldsFit (depth - 1) fields
+fits_fields zero fields some_depth _ = absurd (some_depth refl)
+fits_fields (suc depth) fields _ fit = subst (λ n. AllFieldsFit n fields) (less depth) fit
+  where
+    less : (depth : ℕ) → depth ≡ suc depth - 1
+    less depth = omega
+
+-- Only one arm fits a first byte.
+pub only_null : (x : ℕ) (inside used rest : List ℕ) (value : Json) → x ≡ 110 → Arm x inside used rest value
+    → (value ≡ Null) × (used ≡ [ 110, 117, 108, 108 ])
+only_null x inside used rest value is arm = grind (is, arm)
+
+pub only_true : (x : ℕ) (inside used rest : List ℕ) (value : Json) → x ≡ 116 → Arm x inside used rest value
+    → (value ≡ IsTruth true) × (used ≡ [ 116, 114, 117, 101 ])
+only_true x inside used rest value is arm = grind (is, arm)
+
+pub only_false : (x : ℕ) (inside used rest : List ℕ) (value : Json) → x ≡ 102 → Arm x inside used rest value
+    → (value ≡ IsTruth false) × (used ≡ [ 102, 97, 108, 115, 101 ])
+only_false x inside used rest value is arm = grind (is, arm)
+
+pub only_text : (x : ℕ) (inside used rest : List ℕ) (value : Json) → x ≡ 34 → Arm x inside used rest value
+    → (meaning string : List ℕ) × (value ≡ Text meaning) × (inside ≡ string ++ rest) × IsString meaning string
+only_text x inside used rest value k (text_arm meaning string _ a b c) = (meaning, string, a, b, c)
+only_text x inside used rest value k (null_arm is _ _) = absurd (grind only (is, k))
+only_text x inside used rest value k (true_arm is _ _) = absurd (grind only (is, k))
+only_text x inside used rest value k (false_arm is _ _) = absurd (grind only (is, k))
+only_text x inside used rest value k (list_arm _ _ is _ _ _) = absurd (grind only (is, k))
+only_text x inside used rest value k (object_arm _ _ is _ _ _) = absurd (grind only (is, k))
+only_text x inside used rest value k (number_arm is _ _) = absurd (grind only (is, k))
+
+pub only_list : (x : ℕ) (inside used rest : List ℕ) (value : Json) → x ≡ 91 → Arm x inside used rest value
+    → (items : Json-list) × (body : List ℕ) × (value ≡ ListOf items) × (inside ≡ body ++ rest) × IsValue (ListOf items) (91 ∷ body)
+only_list x inside used rest value k (list_arm items body _ a b c) = (items, body, a, b, c)
+only_list x inside used rest value k (null_arm is _ _) = absurd (grind only (is, k))
+only_list x inside used rest value k (true_arm is _ _) = absurd (grind only (is, k))
+only_list x inside used rest value k (false_arm is _ _) = absurd (grind only (is, k))
+only_list x inside used rest value k (text_arm _ _ is _ _ _) = absurd (grind only (is, k))
+only_list x inside used rest value k (object_arm _ _ is _ _ _) = absurd (grind only (is, k))
+only_list x inside used rest value k (number_arm is _ _) = absurd (grind only (is, k))
+
+pub only_object : (x : ℕ) (inside used rest : List ℕ) (value : Json) → x ≡ 123 → Arm x inside used rest value
+    → (fields : Json-Object-pair-list) × (body : List ℕ) × (value ≡ Object fields) × (inside ≡ body ++ rest) × IsValue (Object fields) (123 ∷ body)
+only_object x inside used rest value k (object_arm fields body _ a b c) = (fields, body, a, b, c)
+only_object x inside used rest value k (null_arm is _ _) = absurd (grind only (is, k))
+only_object x inside used rest value k (true_arm is _ _) = absurd (grind only (is, k))
+only_object x inside used rest value k (false_arm is _ _) = absurd (grind only (is, k))
+only_object x inside used rest value k (text_arm _ _ is _ _ _) = absurd (grind only (is, k))
+only_object x inside used rest value k (list_arm _ _ is _ _ _) = absurd (grind only (is, k))
+only_object x inside used rest value k (number_arm is _ _) = absurd (grind only (is, k))
+
+-- ---- The first byte that is left
+
+-- `now` doesn't begin with `k`.
+abbrev pub Other : ℕ → List ℕ → Type 0
+Other k now = (length now < 1) ⊎ ((x : ℕ) × (next : List ℕ) × (now ≡ x ∷ next) × (¬ (x ≡ k)))
+
+pub not_other : (k : ℕ) (now tail : List ℕ) → now ≡ k ∷ tail → ¬ Other k now
+not_other k now tail starts (inl brief) = absurd (omega (brief, ap length starts))
+not_other k now tail starts (inr (x, next, is, other)) = other (first_same x k next tail (sym is ∙ starts)).0
+
+-- After its blanks, a text begins with what it holds.
+abbrev pub Skips : (text : List ℕ) (spaced : RefValue (List ℕ)) → Type 0
+Skips text spaced = (blanks : List ℕ) (rest : RefValue (List ℕ)) → text ≡ blanks ++ rest.now → IsSpace blanks → NoFirst IsBlank rest.now → spaced ≡ rest
+
+pub closes : (k : ℕ) → (k ≡ 93) ⊎ (k ≡ 125) → (text blanks used rest : List ℕ) (spaced : RefValue (List ℕ)) → Skips text spaced
+    → text ≡ used ++ rest → used ≡ blanks ++ [ k ] → IsSpace blanks → spaced.now ≡ k ∷ rest
+closes k which text blanks used rest spaced skips all used_is is =
+  let whole = all ∙ ap (λ it. it ++ rest) used_is ∙ append_assoc blanks [ k ] rest in
+  λ i. (skips blanks (record { now = k ∷ rest }) whole is (λ x tail starts blank.
+    let same : k ≡ x = (first_same k x rest tail starts).0 in grind (same, which, blank)) i).now
+
+pub value_first : (k : ℕ) → Before k → (value : Json) (text used rest : List ℕ) (spaced : RefValue (List ℕ)) (next : List ℕ) → Skips text spaced
+    → text ≡ used ++ rest → IsElement value used → NoFirst InElement rest → ¬ (spaced.now ≡ k ∷ next)
+value_first k before value text used rest spaced next skips all is stops starts =
+  let it = parts_of value text used rest all is stops in
+  let same = skips it.before (record { now = it.inner ++ (it.after ++ rest) }) it.whole it.is_before it.starts in
+  let (y, others, begins, apart) = value_begins value it.inner it.is_value in
+  apart (subst Before
+    (first_same k y next (others ++ (it.after ++ rest)) (sym starts ∙ (λ i. (same i).now) ∙ ap (λ inner. inner ++ (it.after ++ rest)) begins)).0 before)
+
+-- A list that doesn't close at once has items, and so for an object and its fields.
+pub has_items : (items : Json-list) (text used rest : List ℕ) (spaced : RefValue (List ℕ)) → Skips text spaced → Other 93 spaced.now
+    → text ≡ used ++ rest → IsValue (ListOf items) (91 ∷ used) → IsItems items used
+has_items items text used rest spaced skips other all is =
+  elim (list_shape items used _ _ refl refl is) [
+      inl (_, (blanks, are, used_is)) ↦ absurd (not_other 93 spaced.now rest (closes 93 (inl refl) text blanks used rest spaced skips all used_is are) other)
+    | inr are ↦ are
+    ]
+
+pub has_fields : (fields : Json-Object-pair-list) (text used rest : List ℕ) (spaced : RefValue (List ℕ)) → Skips text spaced → Other 125 spaced.now
+    → text ≡ used ++ rest → IsValue (Object fields) (123 ∷ used) → IsFields fields used
+has_fields fields text used rest spaced skips other all is =
+  elim (object_shape fields used _ _ refl refl is) [
+      inl (_, (blanks, are, used_is)) ↦ absurd (not_other 125 spaced.now rest (closes 125 (inr refl) text blanks used rest spaced skips all used_is are) other)
+    | inr are ↦ are
+    ]

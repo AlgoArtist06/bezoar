@@ -1,13 +1,12 @@
 -- What it means that a bad source reached an event, for a list of events in the order in which they happened.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.trace.types use Cause, Event, Session, Source, Through
 from native.List use get_elem?, length
 from std.Bool use true
 from std.List use List
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
-from std.Logic use ◌↔◌
 
 -- `Holds list x` says that `x` is somewhere in `list`.
 abbrev pub Holds : {A : Type 0} → List A → A → Type 0

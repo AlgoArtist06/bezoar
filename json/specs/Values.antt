@@ -1,13 +1,14 @@
 -- The grammar of values.
 
-from Prim.Native.Nat use ℕ
-from Rattle.json.specs.Texts use IsNumber, IsSpace, IsString
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.json.specs.Texts use InNumber, IsBlank, IsNumber, IsSpace, IsString
 from Rattle.json.types use
     Json, Json-Object-pair-list, Json-Object-pair-list-cons, Json-Object-pair-list-nil, Json-Object-pair-make,
     Json-list, Json-list-cons, Json-list-nil, Null, Number, Object, Text
 from Rattle.json.types use Bool as IsTruth, List as ListOf
 from std.Bool use false, true
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
 
 -- The name of a field: blanks, the string with its quotes, blanks and a colon.
 pub data IsName (name : List ℕ) : List ℕ → Type 0 where
@@ -65,3 +66,39 @@ IsList items text = IsValue (ListOf (items_of items)) (91 ∷ text)
 
 abbrev pub IsObject : List (List ℕ × Json) → List ℕ → Type 0
 IsObject fields text = IsValue (Object (fields_of fields)) (123 ∷ text)
+
+-- `Fits n value`: the value nests at most `n` deep. A number is 1 deep, and a list is 1 deeper than its deepest item.
+abbrev mutual
+  pub Fits : ℕ → Json → Type 0
+  Fits zero _ = ⊥
+  Fits (suc n) (ListOf items) = AllFit n items
+  Fits (suc n) (Object fields) = AllFieldsFit n fields
+  Fits (suc _) _ = Unit {0}
+
+  pub AllFit : ℕ → Json-list → Type 0
+  AllFit _ Json-list-nil = Unit {0}
+  AllFit n (Json-list-cons item items) = Fits n item × AllFit n items
+
+  pub AllFieldsFit : ℕ → Json-Object-pair-list → Type 0
+  AllFieldsFit _ Json-Object-pair-list-nil = Unit {0}
+  AllFieldsFit n (Json-Object-pair-list-cons (Json-Object-pair-make _ item) fields) = Fits n item × AllFieldsFit n fields
+
+-- What a contract says of a value, its nesting and its text.
+abbrev pub IsValueWithin : ℕ → (rest : List ℕ) → Json → List ℕ → Type 0
+IsValueWithin n _ value text = IsValue value text × Fits n value
+
+abbrev pub IsElementWithin : ℕ → (rest : List ℕ) → Json → List ℕ → Type 0
+IsElementWithin n _ value text = IsElement value text × Fits n value
+
+abbrev pub IsListWithin : ℕ → (rest : List ℕ) → List Json → List ℕ → Type 0
+IsListWithin n _ items text = IsList items text × AllFit n (items_of items)
+
+abbrev pub IsObjectWithin : ℕ → (rest : List ℕ) → List (List ℕ × Json) → List ℕ → Type 0
+IsObjectWithin n _ fields text = IsObject fields text × AllFieldsFit n (fields_of fields)
+
+abbrev pub IsNameAt : (rest : List ℕ) → (name text : List ℕ) → Type 0
+IsNameAt _ = IsName
+
+-- The bytes that would go on with a value: a blank, or more of a number.
+abbrev pub InElement : ℕ → Type 0
+InElement byte = IsBlank byte ⊎ InNumber byte

@@ -19,11 +19,11 @@ abbrev pub items_then : List Json → Json-list → Json-list
 items_then [] more = more
 items_then (item ∷ items) more = Json-list-cons item (items_then items more)
 
-then_one : (items : List Json) (item : Json) (more : Json-list) → items_then (items ++ [ item ]) more ≡ items_then items (Json-list-cons item more)
+pub then_one : (items : List Json) (item : Json) (more : Json-list) → items_then (items ++ [ item ]) more ≡ items_then items (Json-list-cons item more)
 then_one [] item more = refl
 then_one (first ∷ items) item more = ap (Json-list-cons first) (then_one items item more)
 
-then_none : (items : List Json) → items_then items Json-list-nil ≡ items_of items
+pub then_none : (items : List Json) → items_then items Json-list-nil ≡ items_of items
 then_none [] = refl
 then_none (first ∷ items) = ap (Json-list-cons first) (then_none items)
 
@@ -59,12 +59,12 @@ abbrev pub fields_then : List (List ℕ × Json) → Json-Object-pair-list → J
 fields_then [] more = more
 fields_then (field ∷ fields) more = Json-Object-pair-list-cons (Json-Object-pair-make field.0 field.1) (fields_then fields more)
 
-then_field : (fields : List (List ℕ × Json)) (field : List ℕ × Json) (more : Json-Object-pair-list)
+pub then_field : (fields : List (List ℕ × Json)) (field : List ℕ × Json) (more : Json-Object-pair-list)
     → fields_then (fields ++ [ field ]) more ≡ fields_then fields (Json-Object-pair-list-cons (Json-Object-pair-make field.0 field.1) more)
 then_field [] field more = refl
 then_field (first ∷ fields) field more = ap (Json-Object-pair-list-cons (Json-Object-pair-make first.0 first.1)) (then_field fields field more)
 
-then_no_field : (fields : List (List ℕ × Json)) → fields_then fields Json-Object-pair-list-nil ≡ fields_of fields
+pub then_no_field : (fields : List (List ℕ × Json)) → fields_then fields Json-Object-pair-list-nil ≡ fields_of fields
 then_no_field [] = refl
 then_no_field (first ∷ fields) = ap (Json-Object-pair-list-cons (Json-Object-pair-make first.0 first.1)) (then_no_field fields)
 

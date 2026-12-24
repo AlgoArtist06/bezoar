@@ -216,10 +216,10 @@ fn print_header(options: &Options, source: &Source, logs: &Logs, story: &Story) 
         None => "no session".to_string(),
     };
     screen.field("Taken in by", &taken);
-    print_gaps(screen, logs);
+    print_gaps(screen, logs, story);
 }
 
-fn print_gaps(screen: &Screen, logs: &Logs) {
+fn print_gaps(screen: &Screen, logs: &Logs, story: &Story) {
     let broken: usize = logs.sessions.iter().map(|session| session.broken_lines).sum();
     let mut gaps = Vec::new();
     if broken > 0 {
@@ -231,6 +231,9 @@ fn print_gaps(screen: &Screen, logs: &Logs) {
     let summarized = logs.sessions.iter().filter(|session| session.summarized).count();
     if summarized > 0 {
         gaps.push(format!("{} with a summarized past", count(summarized, "session")));
+    }
+    if story.is_cut {
+        gaps.push("only the first 4 MB of the source's text was compared".to_string());
     }
     if !gaps.is_empty() {
         screen.field("Gaps", &gaps.join(", "));
@@ -430,7 +433,7 @@ fn check(options: &Options, source: Option<&Source>, logs: &Logs, story: Option<
             folders.push(session.cwd.clone());
         }
     }
-    if !folders.contains(&options.folder) && options.folder.starts_with(&options.home) {
+    if !folders.contains(&options.folder) && paths::is_below(&options.folder, &options.home) {
         folders.push(options.folder.clone());
     }
     let found = places::all(&options.home, &folders, &options.user, &options.root);
@@ -502,7 +505,7 @@ fn check(options: &Options, source: Option<&Source>, logs: &Logs, story: Option<
         println!("{}", if source.is_some() { "None of them holds the source or its text." } else { "None of them holds a line that matches a common attack pattern." });
     }
     if !found.closed.is_empty() {
-        screen.section("COULDN'T LOOK HERE", "You may not read these, so nothing is known about them.");
+        screen.section("COULDN'T LOOK HERE", "You may not read these, or they are too large or too deep. Nothing is known about them.");
         for place in &found.closed {
             println!("  {}  {}", visible(&paths::short(&place.path, &options.home)), screen.dim(place.why));
             if place.path.contains("/cron") {
@@ -532,14 +535,11 @@ fn check_projects(options: &Options, source: &Source, logs: &Logs, story: &Story
         }
     }
     let mut hits: Vec<(String, usize, String)> = Vec::new();
-    let mut left = places::MAX_PROJECT_FILES;
-    let mut all = true;
-    for folder in &folders {
-        // A folder inside another one has been seen already.
-        if folders.iter().any(|other| paths::is_below(folder, other)) {
-            continue;
-        }
-        all = places::each_file(folder, &mut left, &mut |path: &str, text: &str| {
+    let mut search = places::Search { files: 0, large: 0, is_cut: false };
+    // A folder inside another one is seen with it.
+    let outer: Vec<&str> = folders.iter().copied().filter(|folder| !folders.iter().any(|other| paths::is_below(folder, other))).collect();
+    for folder in &outer {
+        places::each_file(folder, &mut search, &mut |path: &str, text: &str| {
             if source.file() == Some(path) || known.places.iter().any(|(place, _)| place.path == path) {
                 return;
             }
@@ -550,7 +550,7 @@ fn check_projects(options: &Options, source: &Source, logs: &Logs, story: &Story
             if let Some(line) = line {
                 hits.push((path.to_string(), line, text.lines().nth(line - 1).unwrap_or("").to_string()));
             }
-        }) && all;
+        });
     }
     if !hits.is_empty() {
         screen.section("ALSO IN YOUR PROJECTS", "These files name the source or hold text from it. A script may have written them, which no log shows.");
@@ -562,9 +562,20 @@ fn check_projects(options: &Options, source: &Source, logs: &Logs, story: &Story
             println!("  {}", screen.dim(&format!("and {} more files", hits.len() - 30)));
         }
     }
-    if !all {
+    if !outer.is_empty() {
+        let mut text = format!("Also searched {} in {}.", count(search.files, "file"), count(outer.len(), "project folder"));
+        text.push_str(" That leaves out folders such as .git and node_modules");
+        if search.large > 0 {
+            text.push_str(&format!(", and {} larger than 1 MB", count(search.large, "file")));
+        }
+        text.push('.');
+        if search.is_cut {
+            text.push_str(" It isn't complete: some folders or files were closed, or there were too many.");
+        }
         println!();
-        println!("{}", screen.dim("Some folders were too large or closed, so this list may be incomplete."));
+        for line in screen::wrap(&text, screen.width) {
+            println!("{}", screen.dim(&line));
+        }
     }
     hits.len()
 }
@@ -710,6 +721,13 @@ fn run() -> Result<bool, String> {
         "version" => {
             println!("bezoar 0.1.0");
             return Ok(true);
+        }
+        "restore" if options.subject.trim().is_empty() => {
+            let ids = repair::saved(&options.home);
+            return Err(match ids.last() {
+                Some(last) => format!("name a backup, as in `bezoar restore {last}`. There are: {}", ids.join(", ")),
+                None => format!("There are no backups below {}", repair::backups(&options.home)),
+            });
         }
         "restore" => {
             let done = repair::restore(&options.home, options.subject.trim())?;

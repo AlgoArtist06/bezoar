@@ -1,12 +1,11 @@
 -- Why the index finds every shared fragment: each place of the text is in the bucket of its first 12 bytes.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.bytes.specs use IsIn, IsIndex, IsPieceIn, IsShared, SamePiece, SharedAt, bucket, piece, telling
+from Rattle.bytes.specs use IsIn, IsIndex, bucket, piece
 from native.List use get_elem?, length, set
-from std.Bool use Bool, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 in_more : (list : List ℕ) (x y : ℕ) → IsIn (list ++ [ x ]) y → IsIn list y ⊎ (x ≡ y)

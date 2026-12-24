@@ -78,13 +78,13 @@ const MACHINE: &[(&str, &str)] = &[
     ("/var/spool/cron", "cron runs it as you"),
 ];
 
-/// Larger files aren't instructions.
-const MAX_SIZE: u64 = 4_000_000;
+/// Claude Code's own `.claude.json` can grow to tens of megabytes.
+const MAX_SIZE: u64 = 64_000_000;
 const MAX_FILES: usize = 20_000;
 
 pub struct Found {
     pub places: Vec<(Place, String)>,
-    /// Places that exist but couldn't be read, so nothing is known of them.
+    /// Places that exist but weren't read, so nothing is known of them.
     pub closed: Vec<Place>,
 }
 
@@ -97,28 +97,30 @@ fn collect(path: &str, why: &'static str, depth: usize, found: &mut Found) {
         return;
     };
     if data.is_dir() {
-        if depth == 0 || found.places.len() > MAX_FILES {
-            return;
-        }
-        let Ok(entries) = fs::read_dir(path) else {
-            found.closed.push(Place { path: path.to_string(), why });
-            return;
+        let entries = match fs::read_dir(path) {
+            Ok(entries) if depth > 0 && found.places.len() < MAX_FILES => entries,
+            _ => {
+                found.closed.push(Place { path: path.to_string(), why });
+                return;
+            }
         };
         let mut names: Vec<String> = entries.filter_map(|it| it.ok()).map(|it| it.file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         for name in names {
-            if !name.ends_with(".sample") && name != "worktrees" && name != "node_modules" {
+            // `crontabs` has an entry of its own.
+            if !name.ends_with(".sample") && !["worktrees", "node_modules", "crontabs"].contains(&name.as_str()) {
                 collect(&format!("{path}/{name}"), why, depth - 1, found);
             }
         }
         return;
     }
-    if !data.is_file() || data.len() > MAX_SIZE {
+    if !data.is_file() {
         return;
     }
+    let place = Place { path: path.to_string(), why };
     match fs::read(path) {
-        Ok(bytes) => found.places.push((Place { path: path.to_string(), why }, String::from_utf8_lossy(&bytes).into_owned())),
-        Err(_) => found.closed.push(Place { path: path.to_string(), why }),
+        Ok(bytes) if data.len() <= MAX_SIZE => found.places.push((place, String::from_utf8_lossy(&bytes).into_owned())),
+        _ => found.closed.push(place),
     }
 }
 
@@ -170,33 +172,44 @@ const SKIPPED: &[&str] =
     &[".git", "node_modules", "target", ".venv", "venv", "__pycache__", "dist", "build", ".next", ".cache", "vendor", ".tox"];
 
 const MAX_PROJECT_FILE: u64 = 1_000_000;
+const MAX_PROJECT_FILES: usize = 50_000;
 
-/// Calls `visit` with the path and the text of each file below `folder`, and says whether it saw them all.
-pub fn each_file(folder: &str, left: &mut usize, visit: &mut dyn FnMut(&str, &str)) -> bool {
-    let Ok(entries) = fs::read_dir(folder) else { return false };
+/// How far a search through projects came.
+pub struct Search {
+    pub files: usize,
+    pub large: usize,
+    /// Whether a folder or a file was closed, or there were too many files.
+    pub is_cut: bool,
+}
+
+/// Calls `visit` with the path and the text of each file below `folder`.
+pub fn each_file(folder: &str, search: &mut Search, visit: &mut dyn FnMut(&str, &str)) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        search.is_cut = true;
+        return;
+    };
     let mut names: Vec<String> = entries.filter_map(|it| it.ok()).map(|it| it.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
-    let mut all = true;
     for name in names {
         let path = format!("{folder}/{name}");
         let Ok(data) = fs::symlink_metadata(&path) else { continue };
         if data.is_dir() {
             if !SKIPPED.contains(&name.as_str()) {
-                all = each_file(&path, left, visit) && all;
+                each_file(&path, search, visit);
             }
-        } else if data.is_file() && data.len() <= MAX_PROJECT_FILE {
-            if *left == 0 {
-                return false;
+        } else if data.is_file() && data.len() > MAX_PROJECT_FILE {
+            search.large += 1;
+        } else if data.is_file() {
+            if search.files == MAX_PROJECT_FILES {
+                search.is_cut = true;
+                return;
             }
-            *left -= 1;
+            search.files += 1;
             match fs::read(&path) {
                 Ok(bytes) if !bytes.contains(&0) => visit(&path, &String::from_utf8_lossy(&bytes)),
                 Ok(_) => {}
-                Err(_) => all = false,
+                Err(_) => search.is_cut = true,
             }
         }
     }
-    all
 }
-
-pub const MAX_PROJECT_FILES: usize = 50_000;

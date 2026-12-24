@@ -1,15 +1,35 @@
 -- The parts of the grammar that aren't values: blanks, numbers and strings.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleOwnership.References use RefValue
 from native.Bool use ltb
 from std.Bool use cond
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
+from std.Option use Option, some
 from std.Path use ◌≡◌
 
 -- `text` begins with something that is `Is`, and `rest` is all that follows it.
 abbrev pub LeavesOut : (List ℕ → Type 0) → (text rest : List ℕ) → Type 0
 LeavesOut Is text rest = (used : List ℕ) × Is used × (text ≡ used ++ rest)
+
+abbrev pub IsBlank : ℕ → Type 0
+IsBlank byte = (byte ≡ 32) ⊎ (byte ≡ 9) ⊎ (byte ≡ 10) ⊎ (byte ≡ 13)
+
+-- `rest` doesn't begin with such a byte. Nor does the end of the text.
+abbrev pub NoFirst : (ℕ → Type 0) → List ℕ → Type 0
+NoFirst Is rest = (byte : ℕ) (tail : List ℕ) → rest ≡ byte ∷ tail → ¬ Is byte
+
+-- If `text` begins with something that is `Is`, and no byte after it would go on with it, then `answer` is what follows it.
+abbrev pub Finds : (Is : List ℕ → Type 0) → (GoesOn : ℕ → Type 0) → (text : List ℕ) → Option (RefValue (List ℕ)) → Type 0
+Finds Is GoesOn text answer = (used : List ℕ) (rest : RefValue (List ℕ)) → text ≡ used ++ rest.now → Is used
+    → NoFirst GoesOn rest.now → answer ≡ some rest
+
+-- The same for something with a meaning.
+abbrev pub Means : {A : Type 0} → (Is : (rest : List ℕ) → A → List ℕ → Type 0) → (GoesOn : ℕ → Type 0) → (text : List ℕ)
+    → Option (A × RefValue (List ℕ)) → Type 0
+Means {A} Is GoesOn text answer = (meaning : A) (used : List ℕ) (rest : RefValue (List ℕ)) → text ≡ used ++ rest.now
+    → Is rest.now meaning used → NoFirst GoesOn rest.now → answer ≡ some (meaning, rest)
 
 pub data IsSpace : List ℕ → Type 0 where
   no_space : IsSpace []
@@ -43,6 +63,13 @@ pub data IsExponent : List ℕ → Type 0 where
       → IsExponent (letter ∷ digits)
   signed_exponent : (letter sign : ℕ) (digits : List ℕ) → (letter ≡ 101) ⊎ (letter ≡ 69) → (sign ≡ 43) ⊎ (sign ≡ 45)
       → IsDigits digits → IsExponent (letter ∷ sign ∷ digits)
+
+-- The bytes that would go on with a number.
+abbrev pub InNumber : ℕ → Type 0
+InNumber byte = IsDigit byte ⊎ (byte ≡ 46) ⊎ (byte ≡ 101) ⊎ (byte ≡ 69)
+
+abbrev pub InFraction : ℕ → Type 0
+InFraction byte = IsDigit byte ⊎ (byte ≡ 46)
 
 abbrev pub IsNumber : List ℕ → Type 0
 IsNumber text = (sign : List ℕ) × (whole : List ℕ) × (fraction : List ℕ) × (exponent : List ℕ)
@@ -116,3 +143,6 @@ pub data IsBody (after : List ℕ) : (meaning text : List ℕ) → Type 0 where
 -- What the text after a string's first quote means, up to its last quote.
 abbrev pub IsString : (meaning text : List ℕ) → Type 0
 IsString = IsBody []
+
+abbrev pub Never : ℕ → Type 0
+Never _ = ⊥

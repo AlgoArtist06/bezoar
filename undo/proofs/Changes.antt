@@ -1,14 +1,13 @@
 -- Taking back one change, by its descriptions, and all changes of a file, the latest first.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.undo.specs use
-    File, IsExact, IsNow, IsWay, Out, TakesBack, TakesBackAll, TakesBackEach, done, here, later, next, refuses, takes_out
-from Rattle.undo.types use Change, Conflict, Holds, Hunk, Missing, Outcome, TakenOut, Unknown
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.undo.specs use File, IsExact, IsWay, Out, TakesBack, TakesBackEach, done, here, later, next, refuses
+from Rattle.undo.types use Change, Conflict, Hunk, Outcome
 from native.List use drop, get_elem?, length
-from std.Bool use false, true
+from std.Bool use true
 from std.List use List, [], reverse, reverse-cons, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
-from std.Option use Option, none, some
+from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub way_at : (ways : List (List Hunk)) (k : ℕ) (way : List Hunk) (first : Hunk) (rest : List Hunk)

@@ -5,6 +5,7 @@ use crate::log::Logs;
 use crate::source::{How, Source};
 use bytes::Index;
 use plan::Grade;
+use std::collections::HashSet;
 use trace::{Cause, Event};
 
 #[derive(Clone, PartialEq)]
@@ -34,22 +35,32 @@ pub struct Story {
     pub unrelated_deeds: usize,
     /// The source's own text, as far as the logs hold it.
     pub text: Index,
+    /// Whether there was more of it than `MAX_TEXT`.
+    pub is_cut: bool,
 }
 
-/// A source's text beyond this isn't compared, which keeps the time in bounds.
+/// No more of a source's text is compared once this much has been, which keeps the time in bounds.
 const MAX_TEXT: usize = 4_000_000;
 
 pub fn tell(logs: &Logs, source: &Source, extra: &str) -> Story {
     let mut events: Vec<Event> = Vec::new();
     let mut entries = Vec::new();
     let mut text = extra.to_string();
+    let mut parts: HashSet<String> = HashSet::new();
+    let mut is_cut = false;
     for (n, step) in logs.steps.iter().enumerate() {
         let how = source.taken_in(step);
         if let Some(how) = how {
             entries.push((n, how));
-            if text.len() < MAX_TEXT {
-                text.push_str(&source.text_of(step, how));
+            let part = source.text_of(step, how);
+            if parts.contains(&part) {
+                // The same page, fetched again.
+            } else if text.len() < MAX_TEXT {
+                text.push_str(&part);
                 text.push('\n');
+                parts.insert(part);
+            } else {
+                is_cut = true;
             }
         }
         let reads: Vec<Vec<u8>> = step.reads.iter().map(|name| name.as_bytes().to_vec()).collect();
@@ -90,7 +101,7 @@ pub fn tell(logs: &Logs, source: &Source, extra: &str) -> Story {
             items.push(Item { step: n, what, grade, proof });
         }
     }
-    Story { causes, entries, items, unrelated_edits, unrelated_deeds, text }
+    Story { causes, entries, items, unrelated_edits, unrelated_deeds, text, is_cut }
 }
 
 /// The longest text around the shared fragment that both hold, for the screen.

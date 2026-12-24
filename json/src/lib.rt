@@ -24,6 +24,7 @@ pub const MAX_DEPTH: u8 = 128;
 #[never_panics]
 pub fn parse(text: &[u8]) -> Option<Json>
     ensures { (value : types.Json) → result ≡ Some value → specs.IsJson value text.now }
+    ensures complete { (value : types.Json) → specs.IsJson value text.now → specs.Fits 128 value → result ≡ Some value }
 {
     let (value, rest) = element(text, MAX_DEPTH)?;
     if rest.is_empty() { Some(value) } else { None }
@@ -33,6 +34,7 @@ pub fn parse(text: &[u8]) -> Option<Json>
 #[total]
 fn space(mut text: &[u8]) -> &[u8]
     ensures { specs.LeavesOut specs.IsSpace text.now result.now }
+    ensures complete { (blanks : List ℕ) (rest : _) → text.now ≡ blanks ++ rest.now → specs.IsSpace blanks → specs.NoFirst specs.IsBlank rest.now → result ≡ rest }
 {
     'blanks: while let [byte, rest @ ..] = text {
         if !matches!(*byte, b' ' | b'\t' | b'\n' | b'\r') {
@@ -47,6 +49,7 @@ fn space(mut text: &[u8]) -> &[u8]
 #[total]
 fn after<'a>(word: &[u8], text: &'a [u8]) -> Option<&'a [u8]>
     ensures { (rest : _) → result ≡ Some rest → text.now ≡ word.now ++ rest.now }
+    ensures complete { (rest : _) → text.now ≡ word.now ++ rest.now → result ≡ Some rest }
 {
     let mut left = text;
     let mut i = 0;
@@ -69,6 +72,7 @@ fn after<'a>(word: &[u8], text: &'a [u8]) -> Option<&'a [u8]>
 #[never_panics]
 fn element(text: &[u8], depth: u8) -> Option<(Json, &[u8])>
     ensures { (value : _) (rest : _) → result ≡ Some (value, rest) → specs.LeavesOut (specs.IsElement value) text.now rest.now }
+    ensures complete { specs.Means (specs.IsElementWithin depth) specs.InElement text.now result }
 {
     let (value, rest) = value(space(text), depth)?;
     Some((value, space(rest)))
@@ -77,6 +81,7 @@ fn element(text: &[u8], depth: u8) -> Option<(Json, &[u8])>
 #[never_panics]
 fn value(text: &[u8], depth: u8) -> Option<(Json, &[u8])>
     ensures { (value : _) (rest : _) → result ≡ Some (value, rest) → specs.LeavesOut (specs.IsValue value) text.now rest.now }
+    ensures complete { specs.Means (specs.IsValueWithin depth) specs.InNumber text.now result }
 {
     if depth == 0 {
         return None;
@@ -117,6 +122,7 @@ fn value(text: &[u8], depth: u8) -> Option<(Json, &[u8])>
 #[never_panics]
 fn list(text: &[u8], depth: u8) -> Option<(Vec<Json>, &[u8])>
     ensures { (items : _) (rest : _) → result ≡ Some (items, rest) → specs.LeavesOut (specs.IsList items) text.now rest.now }
+    ensures complete { specs.Means (specs.IsListWithin depth) specs.Never text.now result }
 {
     let mut items = Vec::new();
     if let [b']', rest @ ..] = space(text) {
@@ -138,6 +144,7 @@ fn list(text: &[u8], depth: u8) -> Option<(Vec<Json>, &[u8])>
 #[never_panics]
 fn object(text: &[u8], depth: u8) -> Option<(Vec<(Vec<u8>, Json)>, &[u8])>
     ensures { (fields : _) (rest : _) → result ≡ Some (fields, rest) → specs.LeavesOut (specs.IsObject fields) text.now rest.now }
+    ensures complete { specs.Means (specs.IsObjectWithin depth) specs.Never text.now result }
 {
     let mut fields = Vec::new();
     if let [b'}', rest @ ..] = space(text) {
@@ -160,6 +167,7 @@ fn object(text: &[u8], depth: u8) -> Option<(Vec<(Vec<u8>, Json)>, &[u8])>
 #[total]
 fn name(text: &[u8]) -> Option<(Vec<u8>, &[u8])>
     ensures { (name : _) (rest : _) → result ≡ Some (name, rest) → specs.LeavesOut (specs.IsName name) text.now rest.now }
+    ensures complete { specs.Means specs.IsNameAt specs.Never text.now result }
 {
     let [b'"', inside @ ..] = space(text) else { return None };
     let (name, rest) = string(inside)?;
@@ -171,6 +179,7 @@ fn name(text: &[u8]) -> Option<(Vec<u8>, &[u8])>
 #[total]
 fn string(text: &[u8]) -> Option<(Vec<u8>, &[u8])>
     ensures { (meaning : _) (rest : _) → result ≡ Some (meaning, rest) → specs.LeavesOut (specs.IsBody rest.now meaning) text.now rest.now }
+    ensures complete { specs.Means specs.IsBody specs.Never text.now result }
 {
     let mut meaning = Vec::new();
     let mut left = text;
@@ -196,6 +205,7 @@ fn string(text: &[u8]) -> Option<(Vec<u8>, &[u8])>
 #[total]
 fn escape(text: &[u8]) -> Option<(u32, &[u8])>
     ensures { (code : _) (rest : _) → result ≡ Some (code, rest) → (code < 0x110000) × specs.LeavesOut (specs.IsEscape rest.now code) text.now rest.now }
+    ensures complete { specs.Means specs.IsEscape specs.Never text.now result }
 {
     let [byte, rest @ ..] = text else { return None };
     if *byte == b'u' {
@@ -209,6 +219,7 @@ fn escape(text: &[u8]) -> Option<(u32, &[u8])>
 #[total]
 fn short(letter: u8) -> Option<u32>
     ensures { (code : ℕ) → result ≡ Some code → specs.IsShort letter code }
+    ensures complete { (code : ℕ) → specs.IsShort letter code → result ≡ Some code }
 {
     match letter {
         b'"' => return Some(0x22),
@@ -228,6 +239,7 @@ fn short(letter: u8) -> Option<u32>
 #[total]
 fn unicode(text: &[u8]) -> Option<(u32, &[u8])>
     ensures { (code : _) (rest : _) → result ≡ Some (code, rest) → (code < 0x110000) × specs.LeavesOut (specs.IsUnicode rest.now code) text.now rest.now }
+    ensures complete { specs.Means specs.IsUnicode specs.Never text.now result }
 {
     let (first, rest) = hex4(text)?;
     if first < 0xd800 || first >= 0xe000 {
@@ -315,6 +327,7 @@ fn push_utf8(to: &mut Vec<u8>, code: u32)
 #[total]
 fn digits(text: &[u8]) -> Option<&[u8]>
     ensures { (rest : _) → result ≡ Some rest → specs.LeavesOut specs.IsDigits text.now rest.now }
+    ensures complete { specs.Finds specs.IsDigits specs.IsDigit text.now result }
 {
     let [first, start @ ..] = text else { return None };
     if *first < b'0' || *first > b'9' {
@@ -334,6 +347,7 @@ fn digits(text: &[u8]) -> Option<&[u8]>
 #[total]
 fn number(text: &[u8]) -> Option<&[u8]>
     ensures { (rest : _) → result ≡ Some rest → specs.LeavesOut specs.IsNumber text.now rest.now }
+    ensures complete { specs.Finds specs.IsNumber specs.InNumber text.now result }
 {
     let rest = whole(sign(text))?;
     let rest = fraction(rest)?;
@@ -343,6 +357,7 @@ fn number(text: &[u8]) -> Option<&[u8]>
 #[total]
 fn sign(text: &[u8]) -> &[u8]
     ensures { specs.LeavesOut specs.IsSign text.now result.now }
+    ensures complete { (used : List ℕ) (rest : _) → text.now ≡ used ++ rest.now → specs.IsSign used → specs.NoFirst (λ byte. byte ≡ 45) rest.now → result ≡ rest }
 {
     if let [b'-', rest @ ..] = text {
         return rest;
@@ -353,6 +368,7 @@ fn sign(text: &[u8]) -> &[u8]
 #[total]
 fn whole(text: &[u8]) -> Option<&[u8]>
     ensures { (rest : _) → result ≡ Some rest → specs.LeavesOut specs.IsWhole text.now rest.now }
+    ensures complete { specs.Finds specs.IsWhole specs.IsDigit text.now result }
 {
     if let [b'0', rest @ ..] = text {
         return Some(rest);
@@ -363,6 +379,7 @@ fn whole(text: &[u8]) -> Option<&[u8]>
 #[total]
 fn fraction(text: &[u8]) -> Option<&[u8]>
     ensures { (rest : _) → result ≡ Some rest → specs.LeavesOut specs.IsFraction text.now rest.now }
+    ensures complete { specs.Finds specs.IsFraction specs.InFraction text.now result }
 {
     if let [b'.', rest @ ..] = text {
         return digits(rest);
@@ -373,6 +390,7 @@ fn fraction(text: &[u8]) -> Option<&[u8]>
 #[total]
 fn exponent(text: &[u8]) -> Option<&[u8]>
     ensures { (rest : _) → result ≡ Some rest → specs.LeavesOut specs.IsExponent text.now rest.now }
+    ensures complete { specs.Finds specs.IsExponent specs.InNumber text.now result }
 {
     let [b'e' | b'E', power @ ..] = text else { return Some(text) };
     if let [b'+' | b'-', rest @ ..] = power {

@@ -7,7 +7,7 @@ from native.List use get_elem?, length
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌↔◌
 from std.Option use Option, none, some
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from std.Path use ◌≡◌
 
 -- A shown reason means that the source did reach the event.
 pub shown_is_reached : (events : List Event) (i : ℕ) (cause : Cause) → Explains events i cause → Reached events i
