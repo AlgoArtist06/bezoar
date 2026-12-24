@@ -76,6 +76,7 @@ The code that makes the decisions is written in [Rattle](https://github.com/anth
 
    This reads memory files, instruction files, hooks, MCP settings, shell startup files and scheduled jobs.
    It also searches the project folders of the affected sessions, because a script can write a file that no log shows.
+   At the end it names every place that it couldn't look at, and says which project folders it leaves out.
    Without a source, `bezoar check` lists lines in those places that match common attack patterns.
 
 ## Read the grades
@@ -114,7 +115,7 @@ You don't need to read `proofs/`.
 |---|---|---|
 | `bytes::find_from`, `find_name`, `find_only` | They return the first place, the first place that isn't part of a longer name, or the only place. They return nothing only if there is no such place. | `IsFirstFrom`, `IsFirstNameFrom`, `IsOnly` in [bytes/specs](bytes/specs/Lib.antt) |
 | `bytes::Index::shared` | If the text and the source share a fragment that counts as evidence, it returns one. | `IsShared` in [bytes/specs](bytes/specs/Lib.antt) |
-| `json::parse` | A value that it returns is what the grammar of [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) gives that text, with escapes and surrogate pairs decoded to UTF-8. | `IsJson` in [json/specs](json/specs/Values.antt) |
+| `json::parse` | It returns a value only if the grammar of [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259) gives the text that value, with escapes and surrogate pairs decoded to UTF-8. It returns the value of every valid text that nests at most 128 levels deep. | `IsJson`, `Fits` in [json/specs](json/specs/Values.antt) |
 | `trace::explain` | An event gets a reason exactly if the source reached it, and the reason is true. | `Answers`, `Reached` in [trace/specs](trace/specs/Lib.antt) |
 | `plan::judge` | "Copied" comes with a place where both texts hold the same fragment. "Afterwards" means that there is none, or that the text is shorter than 12 bytes. | `IsJudged` in [plan/specs](plan/specs/Lib.antt) |
 | `plan::settle` | Every reached item is in exactly one of two lists, undone or reported. Nothing else is in either. | `IsSettled` in [plan/specs](plan/specs/Lib.antt) |
@@ -122,10 +123,9 @@ You don't need to read `proofs/`.
 | `undo::next_step` | A restore writes only over a file that is as the undo left it. | `IsStep` in [undo/specs](undo/specs/Lib.antt) |
 | the whole program | It has no undefined behavior, for any input. | none, since this holds for every proved Rattle program |
 
-These functions, except the JSON reader, are also proved to end and never to panic.
-The JSON reader is proved never to panic.
+These functions are also proved to end, and never to panic.
 
-More theorems follow from the definitions, and AnTT checks them too.
+More theorems follow from the definitions, and the build checks them too.
 Two of them say why the undo is safe.
 
 - `gives_back_the_original`: if the log holds each version of a file and nobody else edited it, then undoing all of its changes gives the original file, byte for byte.
@@ -136,12 +136,14 @@ Two of them say why the undo is safe.
 - Finding the log files, and turning their records into steps. This part has no contract, so a wrong idea of the log format would go unnoticed by the proofs.
 - Reading shell commands, and the list of what each command may have done.
 - The order of file operations: every backup is on the disk before the first change.
+- That `find`, `trace`, `check` and a preview change no file.
 - What the screen shows.
 
-The tests run the real program on made-up sessions of both agents: `tests/test_bezoar.py` has 34 of them.
+The tests run the real program on made-up sessions of both agents: `tests/test_bezoar.py` has 40 of them.
 `tests/payloads.py` runs it on the 633 poisoned-repository payloads of [CIPR](https://github.com/StarConnor/CIPR).
 `tests/fuzz.py` breaks the logs at random and checks that nothing crashes and no file changes without `--yes`.
 `dev/oracle` compares the JSON reader with one that was written apart from it.
+`dev/plant.py` plants 34 bugs in the proved code, one at a time, and checks that the prover refuses each.
 
 ### Trusted
 
@@ -158,14 +160,16 @@ Rattle is an unaudited research preview, so read "proved" with that in mind.
 - **Rewritten poison.** An agent that follows a poisoned page in its own words shares no text with it. Such items are graded "afterwards", and only a person can judge them.
 - **Shell commands.** bezoar reads the text of a command. It knows what `echo text >> file` writes, and it lists a script that it can't see into as "ran". `bezoar check` searches the project folders for what such a script left behind.
 - **What left your machine.** Pushes, uploads, emails, published packages and exposed keys can't be taken back. bezoar lists each one with a next step.
+- **Very large inputs.** bezoar compares the first 4 MB or so of a source's text, and counts a log line that nests more than 128 levels deep as one that can't be read. It shows both as gaps.
+- **File details.** An undone file keeps its mode, but loses its extended attributes and hard links.
 - **Commits.** bezoar restores files and doesn't run Git. After an undo it prints the commands that save the clean files on a new branch.
 - **A hostile user account.** Someone who controls your account can forge the logs or change this program.
 - **Platform.** The proved program runs on x86-64 Linux with AVX2, which is the only target that Rattle has.
 
 ## Compare it with other tools
 
-These are the closest tools that I read about in December 2026.
-Search again before you call any of this new, because several of them are only weeks old.
+These were the closest tools in December 2026.
+Several of them are only weeks old, so search again before you call any of this new.
 
 - [detaint](https://github.com/RicoKomenda/detaint) also traces a source through Claude Code and Codex, takes changes back out, and lists outside effects. It can also replay a task to test whether an agent is clean, which bezoar can't. It records through hooks, so it sees nothing from before you installed them. bezoar reads the logs that already exist.
 - [AgentDFIR](https://github.com/efij/AgentDFIR) reads the logs of many more agents and writes detailed incident reports. Its README says that it doesn't roll anything back.
@@ -206,6 +210,7 @@ Rattle has no prebuilt compiler, so you build that first.
    ```
 
    The program is `bazel-bin/bezoar/bezoar`.
+   The first build took 6 minutes here, most of it for the proofs of Rattle's library.
 
 ## Work on it
 
@@ -216,9 +221,8 @@ Rattle has no prebuilt compiler, so you build that first.
 | `tests` | End-to-end tests, the payload test and the fuzzer |
 | `dev` | Scripts for fast checks |
 
-- `dev/check.sh` checks the definitions and lemmas with AnTT alone, in seconds.
-- `dev/prove.sh CRATE` checks one crate's proofs and prints the goals that are open, in about 5 seconds.
-- `dev/plant.py` plants 25 bugs, one at a time, and checks that the prover refuses each. Run it after you change a contract, because a contract that is too weak still proves.
+- `dev/open.sh CRATE` checks one crate's proofs and lists the goals that are open, in a few seconds. `dev/facts.sh CRATE` then shows what is known at each goal.
+- `dev/plant.py [CRATE]` runs the planted bugs. Run it after you change a contract, because a contract that is too weak still proves. For a new contract, add a bug that only this contract can catch.
 - `python3 dev/strip.py && cargo test` builds the same code with the ordinary Rust compiler. That build has no proofs, so use it only for development.
 - `tests/test_bezoar.py bazel-bin/bezoar/bezoar` runs the end-to-end tests on the proved program.
 - `decisions.tsv` records what was decided, why, and on what evidence.
