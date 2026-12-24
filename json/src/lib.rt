@@ -4,9 +4,8 @@
 
 mod access;
 
-#[derive(Clone, Drop)]
-#[partial]
-#[never_panics]
+#[derive(Drop)]
+#[total]
 pub enum Json {
     Null,
     Bool(bool),
@@ -21,7 +20,7 @@ pub enum Json {
 pub const MAX_DEPTH: u8 = 128;
 
 /// The value that the whole text is, or nothing if it isn't JSON.
-#[never_panics]
+#[total]
 pub fn parse(text: &[u8]) -> Option<Json>
     ensures { (value : types.Json) → result ≡ Some value → specs.IsJson value text.now }
     ensures complete { (value : types.Json) → specs.IsJson value text.now → specs.Fits 128 value → result ≡ Some value }
@@ -69,7 +68,7 @@ fn after<'a>(word: &[u8], text: &'a [u8]) -> Option<&'a [u8]>
 }
 
 /// A value with blanks on both sides, and the text after it.
-#[never_panics]
+#[total]
 fn element(text: &[u8], depth: u8) -> Option<(Json, &[u8])>
     ensures { (value : _) (rest : _) → result ≡ Some (value, rest) → specs.LeavesOut (specs.IsElement value) text.now rest.now }
     ensures complete { specs.Means (specs.IsElementWithin depth) specs.InElement text.now result }
@@ -78,7 +77,7 @@ fn element(text: &[u8], depth: u8) -> Option<(Json, &[u8])>
     Some((value, space(rest)))
 }
 
-#[never_panics]
+#[total]
 fn value(text: &[u8], depth: u8) -> Option<(Json, &[u8])>
     ensures { (value : _) (rest : _) → result ≡ Some (value, rest) → specs.LeavesOut (specs.IsValue value) text.now rest.now }
     ensures complete { specs.Means (specs.IsValueWithin depth) specs.InNumber text.now result }
@@ -119,7 +118,7 @@ fn value(text: &[u8], depth: u8) -> Option<(Json, &[u8])>
 }
 
 /// The items of a list, after its `[`.
-#[never_panics]
+#[total]
 fn list(text: &[u8], depth: u8) -> Option<(Vec<Json>, &[u8])>
     ensures { (items : _) (rest : _) → result ≡ Some (items, rest) → specs.LeavesOut (specs.IsList items) text.now rest.now }
     ensures complete { specs.Means (specs.IsListWithin depth) specs.Never text.now result }
@@ -141,7 +140,7 @@ fn list(text: &[u8], depth: u8) -> Option<(Vec<Json>, &[u8])>
 }
 
 /// The fields of an object, after its `{`.
-#[never_panics]
+#[total]
 fn object(text: &[u8], depth: u8) -> Option<(Vec<(Vec<u8>, Json)>, &[u8])>
     ensures { (fields : _) (rest : _) → result ≡ Some (fields, rest) → specs.LeavesOut (specs.IsObject fields) text.now rest.now }
     ensures complete { specs.Means (specs.IsObjectWithin depth) specs.Never text.now result }

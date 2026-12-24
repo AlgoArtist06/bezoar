@@ -1,16 +1,19 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
 from Rattle.json.crate.given use
     after-given, before-given, digits-given, list-given, object-given, space-given, string-given
 from Rattle.json.crate.proofs.Covering use FieldsPass, ItemsPass
+from Rattle.json.crate.proofs.Ending use size
 from Rattle.json.crate.proofs.Finding use DigitsPass, SpacePasses, StringPasses
 from Rattle.json.crate.proofs.Nesting use FieldsSoFar, ItemsSoFar
 from Rattle.json.crate.proofs.Reading use SoFar
 from Rattle.json.specs.Texts use IsDigits, IsSpace, LeavesOut
 from native.List use length, take
-from std.List use ◌++◌
+from Rattle.json.types use Json
+from RattleOwnership.References use RefValue
+from std.List use List, ◌++◌
 from std.Path use ◌≡◌
 
 abbrev pub space {𝓁} : space-given {𝓁, _}
@@ -28,11 +31,13 @@ after = record {
 abbrev pub list {𝓁} : list-given {𝓁, _}
 list = record {
   items = λ now. ItemsSoFar now.text.now now.items now.left.now × ItemsPass now.depth now.text.now now.items now.left.now;
+  items-measure = λ now. length now.left;
 }
 
 abbrev pub object {𝓁} : object-given {𝓁, _}
 object = record {
   fields = λ now. FieldsSoFar now.text.now now.fields now.left.now × FieldsPass now.depth now.text.now now.fields now.left.now;
+  fields-measure = λ now. length now.left;
 }
 
 abbrev pub string {𝓁} : string-given {𝓁, _}
@@ -52,3 +57,19 @@ before = record {
   loop-i = λ now. (now.i ≤ now.end) × (now.copy ≡ take now.i now.text.now);
   loop-i-measure = λ now. now.end - now.i;
 }
+
+abbrev pub Json-impl-Drop-drop-size : Json → ℕ
+Json-impl-Drop-drop-size = size
+
+-- `list` and `object` call `element`, which calls `value`, which calls them one level deeper.
+abbrev pub value-size : RefValue (List ℕ) → ℕ → ℕ
+value-size _ depth = depth * 3
+
+abbrev pub element-size : RefValue (List ℕ) → ℕ → ℕ
+element-size _ depth = depth * 3 + 1
+
+abbrev pub list-size : RefValue (List ℕ) → ℕ → ℕ
+list-size _ depth = depth * 3 + 2
+
+abbrev pub object-size : RefValue (List ℕ) → ℕ → ℕ
+object-size = list-size

@@ -4,6 +4,7 @@ use crate::command::{self, Wrote};
 use crate::paths;
 use json::Json;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use undo::{Change, Hunk, Side};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -98,10 +99,18 @@ pub struct Logs {
     seen: HashSet<String>,
 }
 
+/// A tool call that has no result yet: the record that holds it, and its place there.
 struct Call {
     name: String,
-    input: Json,
+    record: Rc<Json>,
+    place: usize,
     time: String,
+}
+
+impl Call {
+    fn input(&self) -> &Json {
+        self.record.get("message").get("content").list()[self.place].get("input")
+    }
 }
 
 fn hunk(old: &str, new: &str) -> Hunk {
@@ -262,6 +271,7 @@ impl Logs {
                 broken += 1;
                 continue;
             };
+            let record = Rc::new(record);
             let time = record.get("timestamp").str().to_string();
             let kind = record.get("type").str().to_string();
             match kind.as_str() {
@@ -304,7 +314,7 @@ impl Logs {
             }
             let content = record.get("message").get("content");
             if kind == "assistant" {
-                for block in content.list() {
+                for (place, block) in content.list().iter().enumerate() {
                     if block.get("type").str() == "tool_use" {
                         let id = block.get("id").str().to_string();
                         let name = block.get("name").str().to_string();
@@ -316,7 +326,7 @@ impl Logs {
                             self.steps.push(step);
                         }
                         order.push(id.clone());
-                        calls.insert(id, Call { name, input: block.get("input").clone(), time: time.clone() });
+                        calls.insert(id, Call { name, record: Rc::clone(&record), place, time: time.clone() });
                     }
                 }
                 continue;
@@ -378,15 +388,15 @@ impl Logs {
             if let (Some(call), Some(at)) = (calls.remove(&id), session) {
                 let mut step = Step::new(at, &call.time, Kind::Tool, &call.name);
                 let cwd = self.sessions[at].cwd.clone();
-                match call.input.get("command").text() {
+                match call.input().get("command").text() {
                     Some(command) => self.run_command(&mut step, command, &cwd),
-                    None => call.input.all_text(&mut step.asked),
+                    None => call.input().all_text(&mut step.asked),
                 }
-                if let Some(path) = edited_path(&call.input) {
+                if let Some(path) = edited_path(call.input()) {
                     let change = Change { chosen: false, before: Side::Unknown, after: Side::Unknown, ways: Vec::new() };
                     let path = paths::absolute(path, &cwd, &self.home);
                     let mut added = String::new();
-                    call.input.all_text(&mut added);
+                    call.input().all_text(&mut added);
                     if ["Edit", "Write", "MultiEdit", "NotebookEdit"].contains(&call.name.as_str()) {
                         step.edits.push(Edit { path, change, added, is_shell: false });
                     }
@@ -444,7 +454,7 @@ impl Logs {
                 }
             }
         }
-        let input = &call.input;
+        let input = call.input();
         if let Some(command) = input.get("command").text() {
             self.run_command(&mut step, command, cwd);
             return step;
@@ -490,7 +500,7 @@ impl Logs {
     }
 
     fn claude_edit(&self, path: String, call: &Call, result: &Json, copy: Option<String>) -> Edit {
-        let input = &call.input;
+        let input = call.input();
         let original = result.get("originalFile").text().map(|text| text.to_string());
         let is_new = result.get("type").str() == "create";
         let before = match (&original, is_new, copy) {

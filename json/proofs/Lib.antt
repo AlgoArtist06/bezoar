@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Covering
+pub mod Ending
 pub mod Finding
 pub mod Fitting
 pub mod Nesting
@@ -17,6 +18,7 @@ from Fitting use
     a_pair, after_u, arm_of, escaped, fields_from, fits_fields, fits_items, items_from, itself, name_parts, no_blank, no_digit, not_none,
     number_parts, only_high, only_low, same_some, signed_power, closes, has_fields, has_items, not_other, only_false, only_list, only_null,
     only_object, only_text, only_true, value_first
+from Ending use field_is_smaller, item_is_smaller
 from Finding use
     StringPasses, a_byte, an_escape, cancel, digits_pass, digits_pass_on, first_same, found_four, other_word, run_stop, same_ref,
     space_pass, space_pass_on, string_next, the_end
@@ -45,6 +47,19 @@ from std.Option use none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub ruleset default_tactic = (with_elements, take_next, items_start, fields_start, string_starts)
+
+-- ---- The drop of a value
+
+pub Json-impl-Drop-drop-drop-value-field-0-ends {𝓁} : needs.Json-impl-Drop-drop-drop-value-field-0-ends-goal {𝓁}
+Json-impl-Drop-drop-drop-value-field-0-ends known _ limit within =
+  (λ index item found. (grind, item_is_smaller known.args.self known.in-List.field-0 index item limit known.in-List.is found within), grind, grind)
+
+pub Json-impl-Drop-drop-drop-value-field-0-ends-2 {𝓁} : needs.Json-impl-Drop-drop-drop-value-field-0-ends-2-goal {𝓁}
+Json-impl-Drop-drop-drop-value-field-0-ends-2 known _ limit within =
+  (λ index field found. record {
+    lower = (grind, (grind, field_is_smaller known.args.self known.in-Object.field-0 index field limit known.in-Object.is found within))
+  },
+    grind, grind)
 
 -- ---- Digits in base 16, and escapes
 

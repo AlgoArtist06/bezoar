@@ -1,0 +1,47 @@
+-- Why the drop of a value always ends.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.json.specs.Values use fields_of, items_of
+from Rattle.json.types use
+    Json, Json-Object-pair-list, Json-Object-pair-list-cons, Json-Object-pair-list-nil, Json-Object-pair-make, Json-list, Json-list-cons,
+    Json-list-nil, Object
+from Rattle.json.types use List as ListOf
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+from std.Option use none, some
+from std.Path use ap, subst, sym, ◌≡◌
+
+-- How many values there are in a value.
+abbrev mutual
+  pub size : Json → ℕ
+  size (ListOf items) = size_of_items items
+  size (Object fields) = size_of_fields fields
+  size _ = 0
+
+  pub size_of_items : Json-list → ℕ
+  size_of_items Json-list-nil = 0
+  size_of_items (Json-list-cons item items) = 1 + size item + size_of_items items
+
+  pub size_of_fields : Json-Object-pair-list → ℕ
+  size_of_fields Json-Object-pair-list-nil = 0
+  size_of_fields (Json-Object-pair-list-cons (Json-Object-pair-make _ item) fields) = 1 + size item + size_of_fields fields
+
+pub item_is_smaller : (value : Json) (items : List Json) (index : ℕ) (item : Json) (limit : ℕ) → value ≡ ListOf (items_of items)
+    → get_elem? items index ≡ some item → size value ≤ limit → size item < limit
+item_is_smaller value items index item limit is at within =
+  let smaller = go items index at in let same = ap size is in omega only (smaller, same, within)
+  where
+    go : (items : List Json) (index : ℕ) → get_elem? items index ≡ some item → size item < size_of_items (items_of items)
+    go [] index at = absurd cc
+    go (first ∷ items) zero at = let same : first ≡ item = cc in subst (λ it. size it < size_of_items (items_of (first ∷ items))) same omega
+    go (first ∷ items) (suc index) at = let later = go items index at in omega only later
+
+pub field_is_smaller : (value : Json) (fields : List (List ℕ × Json)) (index : ℕ) (field : List ℕ × Json) (limit : ℕ)
+    → value ≡ Object (fields_of fields) → get_elem? fields index ≡ some field → size value ≤ limit → size field.1 < limit
+field_is_smaller value fields index field limit is at within =
+  let smaller = go fields index at in let same = ap size is in omega only (smaller, same, within)
+  where
+    go : (fields : List (List ℕ × Json)) (index : ℕ) → get_elem? fields index ≡ some field → size field.1 < size_of_fields (fields_of fields)
+    go [] index at = absurd cc
+    go (first ∷ fields) zero at = let same : first ≡ field = cc in subst (λ it. size it.1 < size_of_fields (fields_of (first ∷ fields))) same omega
+    go (first ∷ fields) (suc index) at = let later = go fields index at in omega only later

@@ -21,7 +21,7 @@ from Sharing use NoneBelow
 from Turns use
     all_empty, counts_on, hash_fits, hash_grows, looks_on, one_byte_apart, one_byte_off, shares_nothing
 from native.List use drop, take, get_elem?, length, length-append, set, take_of_length-le
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], ◌++◌
 from std.Logic use inl, inr
 from std.Option use some
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
