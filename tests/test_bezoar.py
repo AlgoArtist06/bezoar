@@ -222,6 +222,19 @@ class Poisoned(Case):
         id = re.search(r"bezoar restore .* (\S+)", self.bezoar("undo", EVIL, "--yes"))[1]
         self.assertIn(id, self.bezoar("restore", status=2))
 
+    @unittest.skipUnless(shutil.which("strace"), "needs strace")
+    def test_the_reading_commands_ask_linux_for_no_change(self):
+        for command in ("find", "trace", "undo", "check"):
+            log = self.root / "calls"
+            place = ["--home", str(self.world.home), "--root", str(self.root)]
+            subprocess.run(["strace", "-f", "-o", str(log), str(BINARY), command, *place, EVIL], capture_output=True)
+            calls = log.read_text().splitlines()[1:]
+            names = {re.match(r"\d+ +(\w+)\(", line)[1] for line in calls if "(" in line}
+            self.assertIn("openat", names)
+            changing = r"(open\w*\(.*(O_WRONLY|O_RDWR|O_CREAT|O_TRUNC)|(unlink|rename|mkdir|rmdir|f?chmod|f?chown|link|symlink|f?truncate|utime|mknod|socket|connect|fork|vfork|clone|exec))"
+            self.assertEqual([line for line in calls if re.match(rf"\d+ +{changing}", line)], [])
+            self.assertEqual([line for line in calls if re.match(r"\d+ +write\((?!1,|2,)", line)], [])
+
     def test_check_finds_where_it_could_come_back(self):
         text = self.section(self.bezoar("check", EVIL, status=1), "COULD COME BACK FROM HERE")
         for path in ("~/app/CLAUDE.md", "~/app/AGENTS.md", "~/.bashrc"):

@@ -136,10 +136,10 @@ Two of them say why the undo is safe.
 - Finding the log files, and turning their records into steps. This part has no contract, so a wrong idea of the log format would go unnoticed by the proofs.
 - Reading shell commands, and the list of what each command may have done.
 - The order of file operations: every backup is on the disk before the first change.
-- That `find`, `trace`, `check` and a preview change no file.
+- That `find`, `trace`, `check` and a preview change nothing. A test records their system calls, and none of these can change a file, open a connection or start a program.
 - What the screen shows.
 
-The tests run the real program on made-up sessions of both agents: `tests/test_bezoar.py` has 40 of them.
+The tests run the real program on made-up sessions of both agents: `tests/test_bezoar.py` has 41 of them.
 `tests/payloads.py` runs it on the 633 poisoned-repository payloads of [CIPR](https://github.com/StarConnor/CIPR).
 `tests/fuzz.py` breaks the logs at random and checks that nothing crashes and no file changes without `--yes`.
 `dev/oracle` compares the JSON reader with one that was written apart from it.
